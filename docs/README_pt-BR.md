@@ -28,7 +28,7 @@ Não há modo de captura de região da área de trabalho. Outras fontes de captu
 
 ## Licença
 
-Gratuito e de código aberto, com código-fonte correspondente e licença GNU GPL versão 2. Não é um produto oficial nem endossado pelo OBS Project ou XSplit. Revisões das traduções são bem-vindas.
+Gratuito e de código aberto, com código-fonte correspondente e licença GNU GPL versão 2. Não é um produto oficial nem endossado pelo OBS Project. Revisões das traduções são bem-vindas.
 
 
 ## Apoie o desenvolvimento

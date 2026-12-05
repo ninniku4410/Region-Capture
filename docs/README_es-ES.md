@@ -28,7 +28,7 @@ No incluye captura de una región del escritorio. Otras fuentes de captura de pa
 
 ## Licencia
 
-Gratuito y de código abierto; se incluyen el código fuente correspondiente y la licencia GNU GPL versión 2. No es un producto oficial ni avalado por OBS Project o XSplit. Se agradecen revisiones de traducción.
+Gratuito y de código abierto; se incluyen el código fuente correspondiente y la licencia GNU GPL versión 2. No es un producto oficial ni avalado por OBS Project. Se agradecen revisiones de traducción.
 
 
 ## Apoyar el desarrollo

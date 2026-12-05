@@ -28,7 +28,7 @@ La cattura di una regione del desktop non è implementata. Altre sorgenti di cat
 
 ## Licenza
 
-Gratuito e open source, con codice sorgente corrispondente e testo della licenza GNU GPL versione 2. Non è un prodotto ufficiale né approvato da OBS Project o XSplit. Sono gradite revisioni delle traduzioni.
+Gratuito e open source, con codice sorgente corrispondente e testo della licenza GNU GPL versione 2. Non è un prodotto ufficiale né approvato da OBS Project. Sono gradite revisioni delle traduzioni.
 
 
 ## Sostieni lo sviluppo

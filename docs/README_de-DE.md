@@ -28,7 +28,7 @@ Desktop-Bereichsaufnahme wird nicht unterstützt. Andere Bildschirmaufnahmequell
 
 ## Lizenz
 
-Kostenlos und quelloffen; der zugehörige Quellcode und die GNU-GPL-Lizenz Version 2 liegen bei. Kein offizielles oder von OBS Project bzw. XSplit unterstütztes Produkt. Muttersprachliche Übersetzungsprüfung ist willkommen.
+Kostenlos und quelloffen; der zugehörige Quellcode und die GNU-GPL-Lizenz Version 2 liegen bei. Kein offizielles oder von OBS Project unterstütztes Produkt. Muttersprachliche Übersetzungsprüfung ist willkommen.
 
 
 ## Entwicklung unterstützen

@@ -28,7 +28,7 @@ Tidak ada mode tangkapan sebagian desktop. Sumber tangkapan layar OBS yang lain 
 
 ## Lisensi
 
-Gratis dan bersumber terbuka, disertai kode sumber yang sesuai serta teks lisensi GNU GPL versi 2. Bukan produk resmi atau dukungan OBS Project maupun XSplit. Peninjauan terjemahan sangat dihargai.
+Gratis dan bersumber terbuka, disertai kode sumber yang sesuai serta teks lisensi GNU GPL versi 2. Bukan produk resmi atau dukungan OBS Project. Peninjauan terjemahan sangat dihargai.
 
 
 ## Dukung pengembangan

@@ -12,7 +12,7 @@ Region Capture is a free, open-source, unofficial plugin for **OBS Studio** on W
 
 - **One-drag automatic window detection**, with no manual target dropdown. Source name and controls follow the OBS interface language (15 languages, English fallback).
 - **Window-following crop**: the chosen pixel region follows the original window as it moves; the crop is not proportionally resized if the window dimensions change.
-- **Automatic canvas fit**: oversized captures and standby images are scaled down to the OBS base canvas without stretching or enlarging smaller content. On confirmation, plain unlocked scene items may have their position and scale adjusted to fit; custom bounds, rotations, crops and groups remain under OBS control.
+- **Automatic canvas fit**: oversized captures and standby images are scaled down to the OBS base canvas without stretching or enlarging smaller content. On confirmation, plain unlocked scene items may have their position and scale adjusted to fit; custom bounds, rotations, locked items and groups remain under OBS control; existing crop values are retained.
 - **Clear selection**: forget the target and saved crop, retaining the standby-image settings.
 - **Selection controls**: a visible instruction panel, muted gray/amber selection colors changing to pale green after dragging, Confirm/Cancel, Esc and right-click cancellation.
 - **Local standby image**: select a local image file. It appears before selection or after the target window closes, not during temporary capture interruptions. Image and capture transforms are saved separately.
@@ -72,7 +72,7 @@ UI languages: Japanese, English, Korean, Simplified Chinese, Traditional Chinese
 
 Source code is supplied alongside the binary packages. The distribution includes the complete corresponding source and a copy of the **GNU GPL version 2** license; see [`LICENSE`](LICENSE) for license terms. 
 
-This is an independent, unofficial third-party plugin; it is **not affiliated with or endorsed by the OBS Project or XSplit**. OBS Studio and XSplit are trademarks of their respective owners.
+This is an independent, unofficial third-party plugin; it is **not affiliated with or endorsed by the OBS Project**.
 
 The project is fully free regardless of tips or sponsorships. For optional support information, see [Support the project](SUPPORT.md). No features, updates, or priority support are restricted to donors. AI-assisted development and documentation were reviewed and tested by the developer.
 
@@ -82,4 +82,4 @@ Tips are entirely optional. To support maintenance and future development, see [
 
 ## Build / distribution
 
-This source requires a Windows build against the compatible OBS libobs SDK. The maintainer's tested build workflow is in `scripts/`. For GitHub packaging, follow the instructions in the separate Release Kit, and build the manual ZIP/installer using the **latest verified DLL**, not any earlier executable.
+This source requires a Windows build against the compatible OBS libobs SDK. Use `scripts/Build-Windows.ps1` with the compatible libobs SDK and `scripts/Install-Windows.ps1` or the release packages for installation. Do not use `cmake --install` for deployment: its existing install layout does not match the standard OBS plugin directory structure. For GitHub packaging, follow the instructions in the separate Release Kit, and build the manual ZIP/installer using the **latest verified DLL**, not any earlier executable.

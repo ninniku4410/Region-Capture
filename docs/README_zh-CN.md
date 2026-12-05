@@ -28,7 +28,7 @@ Region Capture 是一款适用于 Windows 的免费 OBS Studio 插件。拖动�
 
 ## 许可证
 
-本软件免费且开源，提供对应源码及 GNU GPL 第 2 版许可证文本。与 OBS Project 或 XSplit 无官方隶属或认可关系。欢迎母语使用者审核翻译。
+本软件免费且开源，提供对应源码及 GNU GPL 第 2 版许可证文本。与 OBS Project 无官方隶属或认可关系。欢迎母语使用者审核翻译。
 
 
 ## 支持开发

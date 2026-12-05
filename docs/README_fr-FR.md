@@ -28,7 +28,7 @@ La capture d’une région du bureau n’est pas prise en charge. D’autres sou
 
 ## Licence
 
-Logiciel gratuit et libre, fourni avec le code source correspondant et la licence GNU GPL version 2. Ce n’est pas un produit officiel ni approuvé par OBS Project ou XSplit. Les relectures linguistiques sont bienvenues.
+Logiciel gratuit et libre, fourni avec le code source correspondant et la licence GNU GPL version 2. Ce n’est pas un produit officiel ni approuvé par OBS Project. Les relectures linguistiques sont bienvenues.
 
 
 ## Soutenir le développement

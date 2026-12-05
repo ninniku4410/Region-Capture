@@ -28,7 +28,7 @@ Chưa hỗ trợ ghi một vùng của màn hình nền. Những nguồn Ghi mà
 
 ## Giấy phép
 
-Miễn phí và mã nguồn mở, đi kèm mã nguồn tương ứng và văn bản giấy phép GNU GPL phiên bản 2. Đây không phải sản phẩm chính thức hay được OBS Project hoặc XSplit chứng thực. Rất hoan nghênh góp ý về bản dịch.
+Miễn phí và mã nguồn mở, đi kèm mã nguồn tương ứng và văn bản giấy phép GNU GPL phiên bản 2. Đây không phải sản phẩm chính thức hay được OBS Project chứng thực. Rất hoan nghênh góp ý về bản dịch.
 
 
 ## Ủng hộ phát triển

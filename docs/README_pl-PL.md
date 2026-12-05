@@ -28,7 +28,7 @@ Nie ma trybu przechwytywania obszaru pulpitu. Inne źródła przechwytywania ekr
 
 ## Licencja
 
-Bezpłatne oprogramowanie open source z kodem źródłowym i treścią licencji GNU GPL wersja 2. Nie jest to oficjalny produkt ani projekt wspierany przez OBS Project lub XSplit. Zachęcamy do weryfikacji tłumaczeń.
+Bezpłatne oprogramowanie open source z kodem źródłowym i treścią licencji GNU GPL wersja 2. Nie jest to oficjalny produkt ani projekt wspierany przez OBS Project. Zachęcamy do weryfikacji tłumaczeń.
 
 
 ## Wsparcie rozwoju

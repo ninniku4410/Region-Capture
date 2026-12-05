@@ -28,7 +28,7 @@ Masaüstü alanı yakalama modu yoktur. OBS’deki diğer ekran yakalama kaynakl
 
 ## Lisans
 
-Ücretsiz ve açık kaynaklıdır; ilgili kaynak kod ve GNU GPL sürüm 2 lisans metni dâhildir. OBS Project veya XSplit’in resmî ürünü değildir. Çeviri düzeltmeleri memnuniyetle karşılanır.
+Ücretsiz ve açık kaynaklıdır; ilgili kaynak kod ve GNU GPL sürüm 2 lisans metni dâhildir. OBS Project'in resmî ürünü değildir. Çeviri düzeltmeleri memnuniyetle karşılanır.
 
 
 ## Geliştirmeyi destekleyin
