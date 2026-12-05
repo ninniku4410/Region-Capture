@@ -1,0 +1,27 @@
+# Visual Studio / CMake output
+build/
+build_*/
+.vs/
+CMakeFiles/
+CMakeCache.txt
+*.user
+*.obj
+*.pdb
+*.ilk
+*.lib
+*.exp
+*.dll
+*.exe
+
+# Generated packages (GitHub Releases assets, not repository source)
+*.zip
+*.7z
+*.msi
+publish/
+payload/
+
+# Local caches, logs, operating-system files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
