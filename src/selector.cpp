@@ -1,5 +1,9 @@
+// Region Capture - OBS Studio plugin
+// Copyright (C) 2026 ninniku4410
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "selector.h"
 #include <windowsx.h>
+#include <dwmapi.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -31,6 +35,26 @@ struct Overlay {
     RECT selected_client{}; // screen pixels
     void *user{};
     std::wstring instruction, ready, cancel, hint;
+    // Work area (screen minus taskbar) of the monitor the mouse was on when
+    // selection started, in client coordinates. The instruction panel is
+    // placed here so it is never drawn where no monitor exists.
+    RECT banner_area{};
+    // Drawing surface kept for the whole selection. It is created once and
+    // later redraws touch only the pixels that changed, instead of
+    // allocating, filling and uploading a full virtual-screen bitmap on
+    // every mouse move (66 MB per frame with two 4K monitors).
+    HDC canvas_dc = nullptr;
+    HBITMAP canvas_bitmap = nullptr;
+    HGDIOBJ canvas_previous = nullptr;
+    uint32_t *bits = nullptr;
+    RECT drawn{}; // box/button area drawn last time (client coordinates)
+    ~Overlay() {
+        if (canvas_dc) {
+            if (canvas_previous) SelectObject(canvas_dc, canvas_previous);
+            DeleteDC(canvas_dc);
+        }
+        if (canvas_bitmap) DeleteObject(canvas_bitmap);
+    }
 };
 Overlay *g_overlay = nullptr;
 
@@ -39,16 +63,53 @@ int rect_w(const RECT &r) { return r.right - r.left; }
 int rect_h(const RECT &r) { return r.bottom - r.top; }
 bool inside(const RECT &r, POINT p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
 
-POINT ok_center(const Overlay *o) {
-    int y = o->box.top >= 46 ? o->box.top - 21 : o->box.bottom + 21;
-    return {clampi(o->box.right - 18, 20, o->width - 20), clampi(y, 20, o->height - 20)};
+RECT banner_rect(const Overlay *o);
+
+// Visible part of the monitor that shows most of the rectangle: its work
+// area (taskbar excluded), in overlay client coordinates.
+RECT visible_area(const Overlay *o, const RECT &client_rect) {
+    RECT all{0, 0, o->width, o->height};
+    RECT on_screen{client_rect.left + o->screen_x, client_rect.top + o->screen_y,
+                   client_rect.right + o->screen_x, client_rect.bottom + o->screen_y};
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    HMONITOR monitor = MonitorFromRect(&on_screen, MONITOR_DEFAULTTONEAREST);
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) return all;
+    RECT work{info.rcWork.left - o->screen_x, info.rcWork.top - o->screen_y,
+              info.rcWork.right - o->screen_x, info.rcWork.bottom - o->screen_y};
+    RECT area{};
+    return IntersectRect(&area, &all, &work) ? area : all;
 }
-POINT cancel_center(const Overlay *o) {
-    POINT yes = ok_center(o);
-    int x = yes.x - 41;
-    if (x < 20) x = clampi(yes.x + 41, 20, o->width - 20);
-    return {x, yes.y};
+
+// OK/Cancel icon positions. Preferred: just above the box's top-right corner
+// (as before), else just below it. When neither fits on the visible screen,
+// e.g. a full-screen selection, the icons go inside the box's top-right
+// corner. They always stay on a real monitor, off the taskbar and clear of
+// the instruction panel.
+void button_centers(const Overlay *o, POINT *ok, POINT *cancel) {
+    const RECT a = visible_area(o, o->box);
+    const int gap = 21;                  // distance from the box edge
+    const int pad = kButtonRadius + 5;   // keep icons fully visible
+    const int spacing = 41;              // between OK and Cancel
+    int y;
+    if (o->box.top - gap - kButtonRadius >= a.top + 2) y = o->box.top - gap;
+    else if (o->box.bottom + gap + kButtonRadius <= a.bottom - 2) y = o->box.bottom + gap;
+    else y = std::max(o->box.top, a.top) + pad;
+    int ok_x = clampi(o->box.right - 18, a.left + pad, a.right - pad);
+    int cancel_x = ok_x - spacing;
+    if (cancel_x < a.left + pad) cancel_x = clampi(ok_x + spacing, a.left + pad, a.right - pad);
+    // Do not hide the icons under the instruction panel.
+    const RECT banner = banner_rect(o);
+    const int lo = std::min(ok_x, cancel_x) - kButtonRadius, hi = std::max(ok_x, cancel_x) + kButtonRadius;
+    if (y + kButtonRadius >= banner.top && y - kButtonRadius <= banner.bottom &&
+        hi >= banner.left && lo <= banner.right)
+        y = banner.bottom + pad;
+    y = clampi(y, a.top + pad, a.bottom - pad);
+    if (ok) *ok = {ok_x, y};
+    if (cancel) *cancel = {cancel_x, y};
 }
+POINT ok_center(const Overlay *o) { POINT p{}; button_centers(o, &p, nullptr); return p; }
+POINT cancel_center(const Overlay *o) { POINT p{}; button_centers(o, nullptr, &p); return p; }
 bool point_is_near(POINT a, POINT b) { int dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy <= 18 * 18; }
 
 UINT hit_mode(const Overlay *o, POINT p) {
@@ -77,10 +138,13 @@ void pixel_rect(uint32_t *pixels, int sw, int sh, int l, int t, int r, int b, ui
 
 
 RECT banner_rect(const Overlay *o) {
-    const int margin = o->width >= 480 ? 20 : 5;
-    const int left = margin;
-    const int right = std::max(left + 1, std::min(o->width - margin, left + 720));
-    return {left, 18, right, 94};
+    RECT a = o->banner_area;
+    if (IsRectEmpty(&a)) a = {0, 0, o->width, o->height};
+    const int margin = (a.right - a.left) >= 480 ? 20 : 5;
+    const int left = a.left + margin;
+    const int right = std::max(left + 1, std::min(static_cast<int>(a.right) - margin, left + 720));
+    const int top = static_cast<int>(a.top) + 18;
+    return {left, top, right, top + 76};
 }
 RECT banner_cancel_rect(const Overlay *o) {
     RECT r = banner_rect(o);
@@ -106,10 +170,10 @@ void draw_banner(uint32_t *bits, Overlay *o, HDC mem) {
         HFONT old = static_cast<HFONT>(SelectObject(mem, prior_font));
         DeleteObject(old);
     }
-    const HFONT small = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    const HFONT small_font = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-    HGDIOBJ prior_small = small ? SelectObject(mem, small) : nullptr;
+    HGDIOBJ prior_small = small_font ? SelectObject(mem, small_font) : nullptr;
     SetTextColor(mem, RGB(203, 214, 219));
     RECT detail{bar.left + 15, bar.top + 42, std::max(bar.left + 16, btn.left - 8), bar.bottom - 7};
     DrawTextW(mem, o->hint.c_str(), -1, &detail, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -117,7 +181,7 @@ void draw_banner(uint32_t *bits, Overlay *o, HDC mem) {
     RECT cancel_text = btn;
     DrawTextW(mem, o->cancel.c_str(), -1, &cancel_text,
               DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-    if (small) {
+    if (small_font) {
         HFONT old = static_cast<HFONT>(SelectObject(mem, prior_small));
         DeleteObject(old);
     }
@@ -188,6 +252,12 @@ BOOL CALLBACK find_under_overlay(HWND hwnd, LPARAM opaque) {
     // Only a window actually covering this click can accept or block it.
     RECT frame{};
     if (!GetWindowRect(hwnd, &frame) || !PtInRect(&frame, hit->screen)) return TRUE;
+    // A cloaked window (another virtual desktop, a suspended UWP app) is
+    // invisible to the user. Look through it to the window actually shown,
+    // so a hidden window is never selected by mistake.
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
+        return TRUE;
 
     DWORD process_id = 0;
     GetWindowThreadProcessId(hwnd, &process_id);
@@ -226,16 +296,26 @@ RECT drag_limits(const Overlay *o) {
             std::min(o->height - 1, static_cast<int>(o->selected_client.bottom - o->screen_y))};
 }
 
-void redraw(Overlay *o, bool force = false) {
-    if (!o || !o->hwnd) return;
-    DWORD tick = GetTickCount();
-    if (!force && tick - o->last_draw < 15) return;
-    o->last_draw = tick;
+// Area covered by the selection box, its dashed edge and the OK/Cancel icons.
+RECT content_rect(const Overlay *o) {
+    RECT area{};
+    if (!o->has_box) return area;
+    const RECT &r = o->box;
+    area = {r.left - 2, r.top - 2, r.right + 3, r.bottom + 3};
+    if (!o->yellow) {
+        const int m = kButtonRadius + 2;
+        for (POINT c : {ok_center(o), cancel_center(o)}) {
+            RECT b{c.x - m, c.y - m, c.x + m + 1, c.y + m + 1};
+            UnionRect(&area, &area, &b);
+        }
+    }
+    RECT all{0, 0, o->width, o->height};
+    IntersectRect(&area, &area, &all);
+    return area;
+}
 
-    HDC screen = GetDC(nullptr);
-    if (!screen) return;
-    HDC mem = CreateCompatibleDC(screen);
-    if (!mem) { ReleaseDC(nullptr, screen); return; }
+bool ensure_canvas(Overlay *o, HDC screen) {
+    if (o->bits) return true;
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = o->width;
@@ -244,43 +324,94 @@ void redraw(Overlay *o, bool force = false) {
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
     uint32_t *bits = nullptr;
+    HDC mem = CreateCompatibleDC(screen);
+    if (!mem) return false;
     HBITMAP bitmap = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS,
-                                       reinterpret_cast<void **>(&bits), nullptr, 0);
-    if (bitmap && bits) {
-        HGDIOBJ previous = SelectObject(mem, bitmap);
-        size_t count = static_cast<size_t>(o->width) * o->height;
-        // Alpha 1: the whole selector accepts pointer events without darkening desktop.
-        std::fill(bits, bits + count, 0x01000000);
-        if (o->has_box) {
-            const RECT &r = o->box;
-            pixel_rect(bits, o->width, o->height, r.left, r.top, r.right, r.bottom,
-                       o->yellow ? 0x18A0A6AA : 0x2499BFA6);
-            uint32_t edge = o->yellow ? 0xFFC6A65C : 0xFF669C7A;
-            for (int x = r.left; x <= r.right; ++x) {
-                if (!o->yellow || ((x - r.left) / 7) % 2 == 0) {
-                    pixel_rect(bits, o->width, o->height, x, r.top - 1, x + 1, r.top + 2, edge);
-                    pixel_rect(bits, o->width, o->height, x, r.bottom - 1, x + 1, r.bottom + 2, edge);
-                }
-            }
-            for (int y = r.top; y <= r.bottom; ++y) {
-                if (!o->yellow || ((y - r.top) / 7) % 2 == 0) {
-                    pixel_rect(bits, o->width, o->height, r.left - 1, y, r.left + 2, y + 1, edge);
-                    pixel_rect(bits, o->width, o->height, r.right - 1, y, r.right + 2, y + 1, edge);
-                }
-            }
-            if (!o->yellow) draw_button_icons(bits, o);
-        }
-        draw_banner(bits, o, mem);
-        SIZE size{o->width, o->height};
-        POINT destination{o->screen_x, o->screen_y};
-        POINT origin{0, 0};
-        BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-        UpdateLayeredWindow(o->hwnd, screen, &destination, &size,
-                            mem, &origin, 0, &blend, ULW_ALPHA);
-        SelectObject(mem, previous);
-        DeleteObject(bitmap);
+                                      reinterpret_cast<void **>(&bits), nullptr, 0);
+    if (!bitmap || !bits) {
+        if (bitmap) DeleteObject(bitmap);
+        DeleteDC(mem);
+        return false;
     }
-    DeleteDC(mem);
+    o->canvas_dc = mem;
+    o->canvas_bitmap = bitmap;
+    o->canvas_previous = SelectObject(mem, bitmap);
+    o->bits = bits;
+    // Alpha 1: the whole selector accepts pointer events without darkening desktop.
+    std::fill(bits, bits + static_cast<size_t>(o->width) * o->height, 0x01000000);
+    return true;
+}
+
+void redraw(Overlay *o, bool force = false) {
+    if (!o || !o->hwnd) return;
+    DWORD tick = GetTickCount();
+    if (!force && tick - o->last_draw < 15) return;
+    o->last_draw = tick;
+
+    HDC screen = GetDC(nullptr);
+    if (!screen) return;
+    const bool first = !o->bits;
+    if (!ensure_canvas(o, screen)) { ReleaseDC(nullptr, screen); return; }
+    uint32_t *bits = o->bits;
+    HDC mem = o->canvas_dc;
+
+    // Erase what was drawn last time, then draw the current state.
+    const RECT previous = o->drawn;
+    pixel_rect(bits, o->width, o->height, previous.left, previous.top,
+               previous.right, previous.bottom, 0x01000000);
+    const RECT current = content_rect(o);
+    if (o->has_box) {
+        const RECT &r = o->box;
+        pixel_rect(bits, o->width, o->height, r.left, r.top, r.right, r.bottom,
+                   o->yellow ? 0x18A0A6AA : 0x2499BFA6);
+        uint32_t edge = o->yellow ? 0xFFC6A65C : 0xFF669C7A;
+        for (int x = r.left; x <= r.right; ++x) {
+            if (!o->yellow || ((x - r.left) / 7) % 2 == 0) {
+                pixel_rect(bits, o->width, o->height, x, r.top - 1, x + 1, r.top + 2, edge);
+                pixel_rect(bits, o->width, o->height, x, r.bottom - 1, x + 1, r.bottom + 2, edge);
+            }
+        }
+        for (int y = r.top; y <= r.bottom; ++y) {
+            if (!o->yellow || ((y - r.top) / 7) % 2 == 0) {
+                pixel_rect(bits, o->width, o->height, r.left - 1, y, r.left + 2, y + 1, edge);
+                pixel_rect(bits, o->width, o->height, r.right - 1, y, r.right + 2, y + 1, edge);
+            }
+        }
+        if (!o->yellow) draw_button_icons(bits, o);
+    }
+    draw_banner(bits, o, mem);
+    o->drawn = current;
+    GdiFlush(); // finish GDI text drawing before the pixels are handed over
+
+    // Hand Windows only the changed area (old + new box, and the banner).
+    RECT dirty{};
+    RECT banner = banner_rect(o);
+    UnionRect(&dirty, &previous, &current);
+    UnionRect(&dirty, &dirty, &banner);
+    RECT all{0, 0, o->width, o->height};
+    IntersectRect(&dirty, &dirty, &all);
+
+    SIZE size{o->width, o->height};
+    POINT destination{o->screen_x, o->screen_y};
+    POINT origin{0, 0};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    bool updated = false;
+    if (!first && !IsRectEmpty(&dirty)) {
+        UPDATELAYEREDWINDOWINFO info{};
+        info.cbSize = sizeof(info);
+        info.hdcDst = screen;
+        info.pptDst = &destination;
+        info.psize = &size;
+        info.hdcSrc = mem;
+        info.pptSrc = &origin;
+        info.pblend = &blend;
+        info.dwFlags = ULW_ALPHA;
+        info.prcDirty = &dirty;
+        updated = UpdateLayeredWindowIndirect(o->hwnd, &info) != FALSE;
+    }
+    // First frame, or if the partial update is refused: upload everything.
+    if (!updated)
+        UpdateLayeredWindow(o->hwnd, screen, &destination, &size, mem, &origin, 0, &blend, ULW_ALPHA);
     ReleaseDC(nullptr, screen);
 }
 
@@ -474,6 +605,17 @@ static void selector_open_internal(void *user, RECT existing_screen_rect, RECT a
                   clampi(existing_screen_rect.right - o->screen_x, 0, o->width - 1),
                   clampi(existing_screen_rect.bottom - o->screen_y, 0, o->height - 1)};
         o->has_box = rect_w(o->box) >= kMinSize && rect_h(o->box) >= kMinSize;
+    }
+    {
+        POINT cursor{};
+        RECT here{};
+        if (GetCursorPos(&cursor)) {
+            here = {cursor.x - o->screen_x, cursor.y - o->screen_y,
+                    cursor.x - o->screen_x + 1, cursor.y - o->screen_y + 1};
+        } else {
+            here = {-o->screen_x, -o->screen_y, -o->screen_x + 1, -o->screen_y + 1}; // primary
+        }
+        o->banner_area = visible_area(o, here);
     }
     o->hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                               kWindowClass, L"Region Capture Selector",

@@ -21,7 +21,7 @@ target_compile_definitions(obs-region-capture PRIVATE UNICODE _UNICODE WIN32_LEA
 if(MSVC)
   target_compile_options(obs-region-capture PRIVATE /utf-8)
 endif()
-target_link_libraries(obs-region-capture PRIVATE OBS::libobs user32 gdi32 msimg32 gdiplus)
+target_link_libraries(obs-region-capture PRIVATE OBS::libobs user32 gdi32 msimg32 gdiplus dwmapi)
 set_target_properties(obs-region-capture PROPERTIES PREFIX "" OUTPUT_NAME "obs-region-capture")
 
 install(TARGETS obs-region-capture RUNTIME DESTINATION "obs-region-capture" LIBRARY DESTINATION "obs-region-capture")

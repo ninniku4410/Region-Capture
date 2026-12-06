@@ -14,6 +14,12 @@ Automatische Fenstererkennung, Bewegungstracking und Zurücksetzen der Auswahl. 
 
 OBS vollständig schließen. `Region_Capture_Manual_v1.0.0.zip` aus Releases herunterladen, entpacken und den Ordner `obs-region-capture` nach `C:\ProgramData\obs-studio\plugins\` kopieren. Prüfen Sie `bin\64bit\obs-region-capture.dll` und 15 `.ini`-Dateien unter `data\locale`; danach OBS neu starten. Alternativ den Installer `Region_Capture_Setup_v1.0.0.exe` verwenden, sofern verfügbar.
 
+**Voraussetzungen:** OBS Studio 32 oder neuer (64 Bit). Ältere OBS-Versionen können das Plugin nicht laden.
+
+**SmartScreen:** Installer und DLL sind nicht codesigniert, daher kann Windows SmartScreen eine Warnung anzeigen. Nur von den offiziellen GitHub Releases herunterladen und die SHA256-Werte in `SHA256SUMS.txt` vergleichen.
+
+**Deinstallation:** Installer-Version: OBS beenden und „Region Capture (OBS Plugin)“ unter Windows-Einstellungen > Apps deinstallieren. Manuelle ZIP-Version: OBS beenden und den Ordner `C:\ProgramData\obs-studio\plugins\obs-region-capture` löschen. Nur der Region-Capture-Ordner wird entfernt; OBS, andere Plugins und Szenensammlungen bleiben unverändert.
+
 ## Verwendung
 
 Region Capture als OBS-Quelle hinzufügen, Eigenschaften öffnen und „Bereich durch Ziehen auswählen“ anklicken. Bereich aufziehen und mit dem grünen Häkchen bestätigen; Abbruch mit Esc, Rechtsklick oder Abbrechen. „Aufnahmebereich zurücksetzen“ setzt Ziel und Zuschnittkoordinaten zurück.
@@ -26,9 +32,19 @@ Wählen Sie eine lokale PNG/JPEG-Datei. Das Bild erscheint nur vor der Auswahl, 
 
 Desktop-Bereichsaufnahme wird nicht unterstützt. Andere Bildschirmaufnahmequellen in OBS können weiterhin den Desktop anzeigen. Änderungen des Fenstertitels, Minimierung und manche Spiele können die Aufnahme stoppen. Der Zuschnitt skaliert bei Fenstergrößenänderungen nicht proportional mit. Vor einem Livestream eine lokale Testaufnahme durchführen.
 
+- **Nach einem Neustart:** Wird nur OBS neu gestartet und bleibt das Zielfenster geöffnet, wird die Aufnahme fortgesetzt. Nach einem Neustart der Zielanwendung oder von Windows wird sie nicht automatisch wiederhergestellt (Platzhalterbild oder transparent); den Bereich erneut auswählen. Ein anderes Fenster wird nie stattdessen angezeigt.
+- **Fenster mit gleichem Titel:** OBS sucht Fenster über Titel, Klasse und Programmdatei, nicht über eine eindeutige Kennung. Ist ein weiteres Fenster mit exakt gleichem Titel geöffnet, wird die Auswahl abgelehnt bzw. die Ausgabe bleibt transparent, bis nur noch eines übrig ist. Solange die Ausgabe ausgeblendet ist, erscheint oben in den Quelleigenschaften eine Warnung mit Hinweisen zur Abhilfe.
+- Ausgeblendete Fenster, etwa auf anderen virtuellen Desktops, können nicht ausgewählt werden.
+- **Aufnahmemethode:** Erscheint ein Spiel oder anderes Fenster schwarz, in den Quelleigenschaften **WGC** als Aufnahmemethode wählen. Automatisch verwendet bereits WGC für Browser (Chrome, Edge, Firefox) und Office. Bei manchen Windows-Versionen kann bei WGC ein gelber Rahmen um das aufgenommene Fenster erscheinen (Windows-Verhalten). Wird eine vorhandene Fenster-/Spielaufnahmequelle wiederverwendet, gilt deren eigene Methode.
+- **Ton wird nicht aufgenommen.** Bei Bedarf separat eine OBS-Audioquelle (z. B. Anwendungsaudioaufnahme) hinzufügen.
+- **Mauszeiger aufnehmen** ändert auch die Zeigereinstellung einer vorhandenen Spiel-/Fensteraufnahmequelle, die Region Capture wiederverwendet; die Änderung bleibt nach dem Entfernen von Region Capture bestehen.
+- Übersteigt das Rechteck um alle Monitore 40 Millionen Pixel, ist keine Bereichsauswahl möglich.
+
 ## Lizenz
 
 Kostenlos und quelloffen; der zugehörige Quellcode und die GNU-GPL-Lizenz Version 2 liegen bei. Kein offizielles oder von OBS Project unterstütztes Produkt. Muttersprachliche Übersetzungsprüfung ist willkommen.
+
+Copyright (C) 2026 ninniku4410. Lizenziert unter der GNU GPL Version 2 oder (nach Ihrer Wahl) jeder späteren Version, ohne jede Gewährleistung. Alle Pakete enthalten den vollständigen zugehörigen Quellcode einschließlich Build- und Paketierungsskripten sowie des Installer-Skripts (`installer.iss`). Einzige Fremdkomponenten sind libobs aus OBS Studio (GPL-2.0-or-later) und die Microsoft-Visual-C++-Laufzeit; der Installer wird mit Inno Setup erstellt.
 
 
 ## Entwicklung unterstützen

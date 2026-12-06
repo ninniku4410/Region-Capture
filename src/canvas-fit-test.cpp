@@ -1,3 +1,6 @@
+// Region Capture - OBS Studio plugin
+// Copyright (C) 2026 ninniku4410
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Standalone, platform-independent policy/size tests, not part of the DLL.
 #include "canvas-fit.h"
 #include <cassert>

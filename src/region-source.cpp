@@ -1,3 +1,6 @@
+// Region Capture - OBS Studio plugin
+// Copyright (C) 2026 ninniku4410
+// SPDX-License-Identifier: GPL-2.0-or-later
 // OBS Region Capture v1.0.0: render fix and stable transparent dimensions.
 // Render texrender output with the texture explicitly bound to OBS's base effect.
 // Return stored crop dimensions even before the child capture is hooked.
@@ -59,6 +62,15 @@ struct Source {
     std::atomic<bool> capture_fit_pending{false};
     long long selection_revision = 0; // protected by mutex
     std::atomic<uint64_t> canvas_size{0};
+    // True while another window shares the selected window's exact
+    // title/class/executable. OBS cannot be pinned to one HWND, so the hooked
+    // window could be the other one. Starts true (fail closed) until checked.
+    std::atomic<bool> ambiguous{true};
+    // Last duplicate state shown in the properties window and OBS log.
+    std::atomic<bool> reported_ambiguous{false};
+    // True when the capture in use matches windows by title only (an existing
+    // source with title priority); then other programs' windows count too.
+    std::atomic<bool> title_only_match{false};
     float layout_elapsed = 0.0f; // video tick only
     gs_texrender_t *texrender = nullptr; // graphics-thread resource
 };
@@ -186,9 +198,13 @@ bool safe_target_config(obs_source_t *src) {
         const char *mode = obs_data_get_string(settings, "capture_mode");
         safe = safe && mode && std::strcmp(mode, "window") == 0;
     }
-    // WINDOW_PRIORITY_TITLE is 1 in OBS 32. Reject broad class/exe fallback.
-    // This prevents switching to a different window after the target exits.
-    safe = safe && obs_data_get_int(settings, "priority") == 1;
+    // OBS 32 window priorities: 0 = class, 1 = title only, 2 = executable.
+    // Class matching (0) can fall back to unrelated windows of the same type,
+    // so it is rejected. 1 and 2 never show a wrong window here: the hooked
+    // window is always re-checked against the selected title/class/exe, and
+    // a closed target switches to the standby image, never to a capture.
+    const long long priority = obs_data_get_int(settings, "priority");
+    safe = safe && (priority == 1 || priority == 2);
     obs_data_release(settings);
     return safe;
 }
@@ -221,6 +237,87 @@ bool ready_snapshot(const TargetSnapshot &snap) {
            hooked_exe == snap.anchored_exe;
 }
 
+// OBS Window/Game Capture finds its window by title/executable, never by
+// HWND, and get_hooked reports no HWND either. Count the windows OBS itself
+// could pick for the selected target, using OBS's own rule (window_rating in
+// libobs window-helpers.c): candidates are visible, non-tool, non-child
+// windows (minimized and cloaked included) whose executable can be read; the
+// title is compared case-insensitively; with executable priority (2) the
+// executable must also match, with title priority (1) it is ignored. The
+// class is never part of OBS's choice. If more than one window qualifies,
+// OBS may hook either of them, so the selection is treated as ambiguous.
+struct IdentityCount {
+    std::string title, exe;
+    bool title_only = false;
+    DWORD own_pid = 0;
+    int count = 0;
+};
+BOOL CALLBACK count_identity_window(HWND hwnd, LPARAM raw) {
+    auto *c = reinterpret_cast<IdentityCount *>(raw);
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) ||
+        (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD))
+        return TRUE;
+    // OBS's own windows are never a target. Skipping them also avoids
+    // GetWindowText sending WM_GETTEXT to the busy OBS UI thread.
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!pid || pid == c->own_pid) return TRUE;
+    struct dstr title = {}, exe = {};
+    bool match = false;
+    if (ms_get_window_exe(&exe, hwnd) && exe.array) { // OBS skips unreadable ones
+        ms_get_window_title(&title, hwnd);
+        match = title.array && astrcmpi(title.array, c->title.c_str()) == 0 &&
+                (c->title_only || astrcmpi(exe.array, c->exe.c_str()) == 0);
+    }
+    dstr_free(&title);
+    dstr_free(&exe);
+    if (match && ++c->count > 1) return FALSE; // two are enough to decide
+    return TRUE;
+}
+int count_identity_windows(const std::string &title, const std::string &exe, bool title_only) {
+    if (title.empty()) return 0;
+    IdentityCount c{title, exe, title_only, GetCurrentProcessId(), 0};
+    EnumWindows(count_identity_window, reinterpret_cast<LPARAM>(&c));
+    return c.count;
+}
+
+// Asks an open properties window to rebuild so the duplicate-window warning
+// appears or disappears. Runs on the UI thread; holds a source reference.
+void refresh_properties_ui(void *opaque) {
+    auto *ref = static_cast<obs_source_t *>(opaque);
+    if (!obs_source_removed(ref)) obs_source_update_properties(ref);
+    obs_source_release(ref);
+}
+
+void report_ambiguity(Source *s, bool ambiguous) {
+    if (s->reported_ambiguous.exchange(ambiguous) == ambiguous) return;
+    // The window title is deliberately not logged: logs are often shared.
+    blog(ambiguous ? LOG_WARNING : LOG_INFO,
+         ambiguous ? "obs-region-capture: another window with the same title is open; output hidden until only one remains"
+                   : "obs-region-capture: duplicate window closed; output resumed");
+    if (auto *ref = obs_source_get_ref(s->owner))
+        obs_queue_task(OBS_TASK_UI, refresh_properties_ui, ref, false);
+}
+
+// Called every video tick so a duplicate is noticed before the next frame.
+void update_ambiguity(Source *s) {
+    std::string title, exe;
+    {
+        std::lock_guard<std::mutex> lock(s->mutex);
+        if (!s->anchored_hwnd) {
+            s->ambiguous.store(false);
+            report_ambiguity(s, false);
+            return;
+        }
+        title = s->anchored_title;
+        exe = s->anchored_exe;
+    }
+    const bool ambiguous = count_identity_windows(title, exe, s->title_only_match.load()) > 1;
+    s->ambiguous.store(ambiguous);
+    report_ambiguity(s, ambiguous);
+}
+
 Region bounded(const Region &r, uint32_t sw, uint32_t sh) {
     Region out;
     if (!sw || !sh) return out;
@@ -241,12 +338,37 @@ void update_cursor(obs_source_t *target, bool enable) {
         obs_data_set_bool(settings, key, enable);
         changed = true;
     }
-    // Force title-exact matching for both Window and Game Capture.
-    if (obs_data_get_int(settings, "priority") != 1) {
-        obs_data_set_int(settings, "priority", 1);
+    // Never allow class matching (see safe_target_config).
+    const long long priority = obs_data_get_int(settings, "priority");
+    if (priority != 1 && priority != 2) {
+        obs_data_set_int(settings, "priority", 2);
         changed = true;
     }
     if (changed) obs_source_update(target, settings);
+    obs_data_release(settings);
+}
+
+// Capture method of Region Capture's own (private) Window Capture.
+// Same values as OBS Window Capture's "method": 0 = Automatic, 1 = BitBlt,
+// 2 = Windows Graphics Capture. Automatic already uses WGC for browsers and
+// Office; many games need WGC to avoid a black image. OBS falls back to BitBlt
+// by itself where WGC is unavailable.
+constexpr long long kMethodAuto = 0, kMethodWgc = 2;
+long long capture_method(obs_data_t *settings) {
+    const long long m = obs_data_get_int(settings, "capture_method");
+    return (m < kMethodAuto || m > kMethodWgc) ? kMethodAuto : m;
+}
+
+// Only ever applied to the private capture Region Capture created itself;
+// an existing Window/Game Capture that is reused keeps its own method.
+void update_method(obs_source_t *target, long long method) {
+    if (!target || !is_window(target)) return;
+    obs_data_t *settings = obs_source_get_settings(target);
+    if (!settings) return;
+    if (obs_data_get_int(settings, "method") != method) {
+        obs_data_set_int(settings, "method", method);
+        obs_source_update(target, settings);
+    }
     obs_data_release(settings);
 }
 
@@ -268,6 +390,7 @@ void update(void *data, obs_data_t *settings) {
     next.x = std::max(0, next.x); next.y = std::max(0, next.y);
     next.w = std::clamp(next.w, 0, 16384); next.h = std::clamp(next.h, 0, 16384);
     const bool cursor = obs_data_get_bool(settings, "include_cursor");
+    const long long method = capture_method(settings);
     const auto raw_hwnd = static_cast<uintptr_t>(obs_data_get_int(settings, "auto_hwnd"));
     const HWND anchor = reinterpret_cast<HWND>(raw_hwnd);
     const DWORD pid = static_cast<DWORD>(obs_data_get_int(settings, "auto_pid"));
@@ -286,6 +409,11 @@ void update(void *data, obs_data_t *settings) {
         unchanged = (s->target && s->auto_window == auto_window && s->target_uuid == uuid);
         // Changing the fit mode must not recreate the image source or cause a flicker.
         standby_unchanged = (s->standby_path == standby_path);
+        // A newly selected target stays hidden until the next tick has
+        // checked it for same-named windows.
+        if (s->anchored_hwnd != anchor || s->anchored_title != title ||
+            s->anchored_class != cls || s->anchored_exe != exe)
+            s->ambiguous.store(true);
         s->standby_path = standby_path;
         s->target_uuid = uuid;
         s->auto_window = auto_window;
@@ -337,6 +465,7 @@ void update(void *data, obs_data_t *settings) {
         auto snap = snapshot(s);
         if (snap.source) {
             update_cursor(snap.source, cursor);
+            if (!auto_window.empty()) update_method(snap.source, method);
             obs_source_release(snap.source);
         }
         if (snap.standby) obs_source_release(snap.standby);
@@ -347,10 +476,15 @@ void update(void *data, obs_data_t *settings) {
         // Private source: user never has to manage a second source in OBS.
         obs_data_t *cfg = obs_data_create();
         obs_data_set_string(cfg, "window", auto_window.c_str());
-        obs_data_set_int(cfg, "priority", 1); // match title exactly
+        // Executable priority: OBS only considers windows of the selected
+        // program and prefers the exact title. With title priority (1) OBS
+        // ignores the executable, so a launcher or another program with the
+        // same title could be hooked instead of the selected window.
+        obs_data_set_int(cfg, "priority", 2);
         obs_data_set_bool(cfg, "cursor", cursor);
         obs_data_set_bool(cfg, "client_area", true);
         obs_data_set_bool(cfg, "capture_audio", false);
+        obs_data_set_int(cfg, "method", method);
         new_target = obs_source_create_private("window_capture", "RegionCapture private target", cfg);
         obs_data_release(cfg);
     } else if (!uuid.empty()) {
@@ -382,7 +516,12 @@ void update(void *data, obs_data_t *settings) {
             obs_source_remove_active_child(s->owner, old_target);
         obs_source_release(old_target);
     }
-    if (new_target) update_cursor(new_target, cursor);
+    if (new_target) {
+        update_cursor(new_target, cursor);
+        obs_data_t *target_settings = obs_source_get_settings(new_target);
+        s->title_only_match.store(target_settings && obs_data_get_int(target_settings, "priority") == 1);
+        obs_data_release(target_settings);
+    }
 }
 
 void defaults(obs_data_t *settings) {
@@ -396,6 +535,7 @@ void defaults(obs_data_t *settings) {
     obs_data_set_default_int(settings, "region_w", 0); // 0 = entire remaining width
     obs_data_set_default_int(settings, "region_h", 0);
     obs_data_set_default_bool(settings, "include_cursor", true);
+    obs_data_set_default_int(settings, "capture_method", kMethodAuto);
     obs_data_set_default_string(settings, "standby_file", "");
 }
 
@@ -709,7 +849,10 @@ void auto_select_finished(void *opaque, bool accepted, RECT chosen, HWND hwnd, R
         GetWindowThreadProcessId(hwnd, &pid);
         const bool valid = title.array && *title.array && cls.array && *cls.array &&
                            exe.array && *exe.array && pid != 0;
-        if (valid) {
+        // Refuse a window that cannot be told apart from another window.
+        const bool duplicate = valid &&
+            count_identity_windows(title.array, exe.array, false) > 1;
+        if (valid && !duplicate) {
             const std::string window_id = encode_field(title.array) + ":" +
                 encode_field(cls.array) + ":" + encode_field(exe.array);
             ExistingCaptureMatch match{title.array, cls.array, exe.array, ""};
@@ -737,7 +880,8 @@ void auto_select_finished(void *opaque, bool accepted, RECT chosen, HWND hwnd, R
             request_layout_sync(req->owner);
             blog(LOG_INFO, "obs-region-capture: auto-selected window %s", exe.array);
         } else {
-            const auto msg = localized_wide("Error.WindowUnavailable");
+            const auto msg = localized_wide(duplicate ? "Error.DuplicateWindow"
+                                                      : "Error.WindowUnavailable");
             const auto title = localized_wide("Dialog.Title");
             MessageBoxW(nullptr, msg.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION);
         }
@@ -795,6 +939,14 @@ bool clear_selection_clicked(obs_properties_t *, obs_property_t *, void *opaque)
 
 obs_properties_t *properties(void *data) {
     obs_properties_t *p = obs_properties_create();
+    // Shown only while a same-named window keeps the output hidden.
+    auto *s = static_cast<Source *>(data);
+    if (s && s->reported_ambiguous.load()) {
+        obs_property_t *warn = obs_properties_add_text(
+            p, "duplicate_warning", obs_module_text("Warning.DuplicateWindow"), OBS_TEXT_INFO);
+        obs_property_text_set_info_type(warn, OBS_TEXT_INFO_WARNING);
+        obs_property_text_set_info_word_wrap(warn, true);
+    }
     obs_properties_add_button(p, "auto_select", obs_module_text("Property.AutoSelect"), auto_select_clicked);
     obs_properties_add_button(p, "clear_selection", obs_module_text("Property.ClearSelection"),
                               clear_selection_clicked);
@@ -809,6 +961,12 @@ obs_properties_t *properties(void *data) {
     obs_properties_add_int(p, "region_w", obs_module_text("Property.RegionW"), 0, 16384, 1);
     obs_properties_add_int(p, "region_h", obs_module_text("Property.RegionH"), 0, 16384, 1);
     obs_properties_add_bool(p, "include_cursor", obs_module_text("Property.IncludeCursor"));
+    obs_property_t *method = obs_properties_add_list(p, "capture_method", obs_module_text("Property.CaptureMethod"),
+                                                     OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(method, obs_module_text("CaptureMethod.Auto"), kMethodAuto);
+    obs_property_list_add_int(method, obs_module_text("CaptureMethod.BitBlt"), 1);
+    obs_property_list_add_int(method, obs_module_text("CaptureMethod.WGC"), kMethodWgc);
+    obs_property_set_long_description(method, obs_module_text("Property.CaptureMethod.Tooltip"));
     return p;
 }
 
@@ -910,7 +1068,8 @@ void render(void *data, gs_effect_t *) {
         release_snapshot(snap);
         return;
     }
-    if (!ready_snapshot(snap)) {
+    // Same-named duplicate present: OBS may be showing the other window.
+    if (s->ambiguous.load() || !ready_snapshot(snap)) {
         release_snapshot(snap);
         return;
     }
@@ -923,10 +1082,17 @@ void render(void *data, gs_effect_t *) {
     if (s->texrender) {
         gs_texrender_reset(s->texrender);
         bool rendered = false;
-        if (gs_texrender_begin(s->texrender, sw, sh)) {
+        // Render only the cropped rectangle: the intermediate texture is
+        // crop-sized and the projection is offset to the crop origin, so the
+        // GPU rasterizes just those pixels (1:1, integer offset, same output
+        // as rendering the whole window and cutting it out afterwards).
+        // This keeps a small region of a large (e.g. 4K) window cheap.
+        const uint32_t cw = static_cast<uint32_t>(crop.w), ch = static_cast<uint32_t>(crop.h);
+        if (gs_texrender_begin(s->texrender, cw, ch)) {
             gs_projection_push();
             gs_viewport_push();
-            gs_ortho(0.0f, static_cast<float>(sw), 0.0f, static_cast<float>(sh), -100.0f, 100.0f);
+            gs_ortho(static_cast<float>(crop.x), static_cast<float>(crop.x + crop.w),
+                     static_cast<float>(crop.y), static_cast<float>(crop.y + crop.h), -100.0f, 100.0f);
             struct vec4 transparent = {0.0f, 0.0f, 0.0f, 0.0f};
             gs_clear(GS_CLEAR_COLOR, &transparent, 0.0f, 0);
             obs_source_video_render(target);
@@ -947,10 +1113,7 @@ void render(void *data, gs_effect_t *) {
                 gs_matrix_scale3f(native.w ? static_cast<float>(size.w) / native.w : 1.0f,
                                   native.h ? static_cast<float>(size.h) / native.h : 1.0f, 1.0f);
                 while (gs_effect_loop(effect, "Draw")) {
-                    gs_draw_sprite_subregion(texture, 0, static_cast<uint32_t>(crop.x),
-                                             static_cast<uint32_t>(crop.y),
-                                             static_cast<uint32_t>(crop.w),
-                                             static_cast<uint32_t>(crop.h));
+                    gs_draw_sprite_subregion(texture, 0, 0, 0, cw, ch);
                 }
                 gs_matrix_pop();
             }
@@ -963,6 +1126,7 @@ void tick(void *data, float seconds) {
     auto *s = static_cast<Source *>(data);
     if (!s) return;
     refresh_canvas(s);
+    update_ambiguity(s);
     auto snap = snapshot(s);
     const bool desired = wants_standby(snap);
     release_snapshot(snap);

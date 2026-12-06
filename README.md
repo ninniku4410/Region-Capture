@@ -38,6 +38,17 @@ Region Capture is a free, open-source, unofficial plugin for **OBS Studio** on W
 
 Portable OBS installations may use a different plugin folder. Do not rename the internal DLL, folder, or source ID (`obs-region-capture`). The Microsoft Visual C++ runtime may be required.
 
+**Requirements:** OBS Studio 32 or later (64-bit). Older OBS versions cannot load the plugin.
+
+**SmartScreen:** The installer and DLL are not code-signed, so Windows SmartScreen may show a warning. Download only from the official GitHub **Releases** page and compare the SHA256 values in `SHA256SUMS.txt`.
+
+### Uninstall
+
+- **Installer version:** Exit OBS, then remove **Region Capture (OBS Plugin)** in Windows **Settings > Apps**.
+- **Manual ZIP version:** Exit OBS, then delete `C:\ProgramData\obs-studio\plugins\obs-region-capture`.
+
+Only the Region Capture folder is removed. OBS Studio itself, other plugins and your scene collections are not touched; Region Capture sources left in a scene simply stop working.
+
 ## How to use
 
 1. Add the Region Capture source; open **Properties**.
@@ -60,6 +71,13 @@ When selecting a new target, standby rendering is suppressed during the selectio
 - Other OBS sources, such as **Display Capture**, can still show private desktop content independently of this plugin.
 - Exact window title and identity checking can stop output when a browser title changes. Window minimization and some protected/fullscreen game windows may not work.
 - The pixel crop follows the window position; resizing the target window does not proportionally resize the selected rectangle.
+- **Restart behavior:** If OBS alone restarts while the target window stays open, capture resumes. After the target application or Windows restarts, capture is not restored automatically (standby image or transparent output); select the region again. Another window is never captured in its place.
+- **Same-named windows:** OBS finds windows by title, class and executable, not by a unique window handle. If another window with exactly the same title is open (for example two windows of the same app), Region Capture refuses the selection or outputs transparency until only one remains, so that the other window is never shown. While hidden, a warning with instructions appears at the top of the source's properties.
+- **Hidden windows:** Windows on other virtual desktops and other hidden (cloaked) windows cannot be selected.
+- **Capture method:** If a game or other window appears black, set **Capture method** to **WGC** in the source properties. Automatic already uses WGC for browsers (Chrome, Edge, Firefox) and Office. On some Windows versions a yellow border may appear around the captured window while WGC is used (a Windows behavior). When an existing Window/Game Capture source is reused, that source's own method is used.
+- **Audio** is not captured. Add an OBS audio source (for example Application Audio Capture) separately.
+- **Capture cursor** also changes the cursor setting of an existing Game/Window Capture source that Region Capture reuses. The change remains after Region Capture is removed.
+- **Multiple monitors:** Region selection is unavailable when the rectangle enclosing all monitors exceeds 40 million pixels.
 - Test in a **local recording** before live streaming. Check target closure, standby transitions, and that nothing else in your scene shows the desktop.
 - Image-format compatibility depends on OBS and your system. PNG and JPEG are sensible starting points.
 - No real-time support, warranty, or guaranteed compatibility is provided. Report issues with **OBS version, Windows version, reproduction steps, and relevant OBS log excerpts**; remove personal data before sharing logs.
@@ -70,7 +88,11 @@ UI languages: Japanese, English, Korean, Simplified Chinese, Traditional Chinese
 
 ## Source, license, and acknowledgments
 
-Source code is supplied alongside the binary packages. The distribution includes the complete corresponding source and a copy of the **GNU GPL version 2** license; see [`LICENSE`](LICENSE) for license terms. 
+Copyright (C) 2026 ninniku4410
+
+Region Capture is free software, licensed under the **GNU General Public License version 2 or (at your option) any later version**; see [`LICENSE`](LICENSE). It is distributed WITHOUT ANY WARRANTY. Every release package includes the complete corresponding source, including the build and packaging scripts and the installer script (`installer.iss`).
+
+Third-party components: the plugin links against OBS Studio's libobs (GPL-2.0-or-later) and the Microsoft Visual C++ runtime (a system component). The installer is created with Inno Setup. No other third-party code or assets are included.
 
 This is an independent, unofficial third-party plugin; it is **not affiliated with or endorsed by the OBS Project**.
 
@@ -82,4 +104,14 @@ Tips are entirely optional. To support maintenance and future development, see [
 
 ## Build / distribution
 
-This source requires a Windows build against the compatible OBS libobs SDK. Use `scripts/Build-Windows.ps1` with the compatible libobs SDK and `scripts/Install-Windows.ps1` or the release packages for installation. Do not use `cmake --install` for deployment: its existing install layout does not match the standard OBS plugin directory structure. For GitHub packaging, follow the instructions in the separate Release Kit, and build the manual ZIP/installer using the **latest verified DLL**, not any earlier executable.
+Requirements: Windows 10/11 x64, Visual Studio 2022 (C++ desktop workload), CMake 3.28 or later, the OBS Studio 32.0.4 plugin SDK (a folder containing `libobsConfig.cmake`), and Inno Setup 6.5 or later for the installer.
+
+1. Build the DLL:
+   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Build-Windows.ps1 -LibobsDir "C:\path\to\obs-plugintemplate\.deps\cmake"`
+   `-LibobsDir` is the folder that contains `libobsConfig.cmake` (with the official OBS plugin template this is `.deps\cmake`). The script adds its parent folder and that folder's subfolders (w32-pthreads, SIMDe, ...) to `CMAKE_PREFIX_PATH` automatically. The DLL is written to `build\Release\obs-region-capture.dll`.
+2. Create all release assets (manual ZIP, installer, source ZIP and `SHA256SUMS.txt`) in `publish\`:
+   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Build-GitHub-Assets.ps1`
+   The script puts the same DLL, locale files and source ZIP into every package. `installer.iss` is compiled by this script; do not compile it directly.
+3. For a local test installation without packaging, run `scripts\Install-Windows.ps1 -DllPath build\Release\obs-region-capture.dll` from an administrator PowerShell.
+
+Do not use `cmake --install` for deployment: its install layout does not match the OBS plugin directory structure. The release test checklist is in [`TEST_PLAN_JA.md`](TEST_PLAN_JA.md) (Japanese).

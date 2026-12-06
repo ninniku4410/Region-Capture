@@ -1,3 +1,6 @@
+// Region Capture - OBS Studio plugin
+// Copyright (C) 2026 ninniku4410
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <windows.h>
 // The caller owns user until the selection finishes. The callbacks run on OBS UI thread.
