@@ -14,6 +14,7 @@
 - Performance: the region selector keeps one drawing surface and updates only the changed area while dragging, instead of rebuilding a full-screen image on every mouse move.
 - Selector: the OK/Cancel icons and the instruction panel always stay on the visible part of a real monitor (taskbar excluded); for a full-screen selection the icons move inside the box's top-right corner. The hint now mentions that Enter confirms.
 - Capture method setting (Automatic / BitBlt / WGC) for Region Capture's own window capture, so games that appear black with BitBlt can use Windows Graphics Capture. Existing Window/Game Capture sources that are reused are never changed by this setting.
+- Standby image is now also shown while the selected window is minimized; capture resumes when it is restored.
 - Release packaging: the installer script (`installer.iss`) and the release build script are included in the source; all three packages are built from the same DLL.
 
 Known limitations: developer-tested on Windows 10 x64 / OBS 32.0.4; other configurations unverified. No desktop-region mode. Crop coordinates do not resize proportionally with the target window.

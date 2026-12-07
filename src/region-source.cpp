@@ -614,8 +614,9 @@ std::string encode_field(const char *input) {
     return out;
 }
 
-// A missing hook, minimization, or a changed title is NOT proof that the
-// selected window closed. Keep the capture layout and fail closed (transparent).
+// A missing hook or a changed title is NOT proof that the selected window
+// closed. Keep the capture layout and fail closed (transparent).
+// Minimization is handled separately (target_minimized).
 bool target_closed(const TargetSnapshot &snap) {
     if (snap.anchored_hwnd) {
         if (!IsWindow(snap.anchored_hwnd)) return true;
@@ -628,8 +629,19 @@ bool target_closed(const TargetSnapshot &snap) {
     return snap.source && obs_source_removed(snap.source);
 }
 
+// The selected window itself is minimized to the taskbar. This is an explicit
+// user action, so the standby image is shown (transparent if none is set)
+// until the window is restored. Only the verified original window counts.
+bool target_minimized(const TargetSnapshot &snap) {
+    if (!snap.anchored_hwnd || !IsWindow(snap.anchored_hwnd)) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(snap.anchored_hwnd, &pid);
+    return pid != 0 && pid == snap.anchored_pid && IsIconic(snap.anchored_hwnd);
+}
+
 bool wants_standby(const TargetSnapshot &snap) {
-    return region_capture::use_standby(snap.has_configured_target, target_closed(snap));
+    return region_capture::use_standby(snap.has_configured_target,
+                                       target_closed(snap) || target_minimized(snap));
 }
 
 void refresh_canvas(Source *s) {

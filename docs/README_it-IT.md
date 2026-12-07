@@ -26,7 +26,7 @@ Aggiungi Region Capture alle sorgenti OBS, apri Proprietà e premi «Trascina pe
 
 ## Immagine di attesa
 
-Scegli un file PNG/JPEG locale. L’immagine appare prima della selezione, dopo la cancellazione o quando si chiude la finestra di destinazione. La riduzione a icona e le interruzioni temporanee producono un’uscita trasparente. Regola dimensioni e posizione in OBS: vengono salvate separatamente dalla cattura. Rimuovere l’immagine non cancella il file.
+Scegli un file PNG/JPEG locale. L’immagine appare prima della selezione, dopo la cancellazione, mentre la finestra di destinazione è ridotta a icona o quando viene chiusa. Le interruzioni temporanee producono un’uscita trasparente. Regola dimensioni e posizione in OBS: vengono salvate separatamente dalla cattura. Rimuovere l’immagine non cancella il file.
 
 ## Limitazioni
 

@@ -26,7 +26,7 @@ Tambahkan Region Capture pada Sumber OBS, buka Properti, lalu klik “Seret pada
 
 ## Gambar siaga
 
-Pilih berkas PNG/JPEG lokal. Gambar tampil sebelum memilih, setelah pilihan dihapus atau saat jendela sasaran ditutup. Saat diminimalkan atau terjadi gangguan sementara, keluaran transparan. Atur ukuran dan posisi di OBS; keduanya disimpan terpisah dari tangkapan. Menghapus pengaturan tidak menghapus berkas.
+Pilih berkas PNG/JPEG lokal. Gambar tampil sebelum memilih, setelah pilihan dihapus, selama jendela sasaran diminimalkan, atau saat jendela itu ditutup. Saat terjadi gangguan sementara, keluaran transparan. Atur ukuran dan posisi di OBS; keduanya disimpan terpisah dari tangkapan. Menghapus pengaturan tidak menghapus berkas.
 
 ## Batasan
 

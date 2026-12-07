@@ -26,7 +26,7 @@ Dodaj źródło Region Capture w OBS, otwórz Właściwości i kliknij „Przeci
 
 ## Obraz zastępczy
 
-Wybierz lokalny plik PNG/JPEG. Obraz pojawia się przed wyborem, po jego wyczyszczeniu lub po zamknięciu okna docelowego. Minimalizacja i chwilowe przerwy dają przezroczysty obraz. Rozmiar i położenie ustaw w OBS; są zapisywane niezależnie od przechwytywania. Usunięcie ustawienia nie usuwa pliku.
+Wybierz lokalny plik PNG/JPEG. Obraz pojawia się przed wyborem, po jego wyczyszczeniu, gdy okno docelowe jest zminimalizowane, lub po jego zamknięciu. Chwilowe przerwy dają przezroczysty obraz. Rozmiar i położenie ustaw w OBS; są zapisywane niezależnie od przechwytywania. Usunięcie ustawienia nie usuwa pliku.
 
 ## Ograniczenia
 

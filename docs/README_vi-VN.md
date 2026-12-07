@@ -26,7 +26,7 @@ Thêm Region Capture vào Nguồn của OBS, mở Thuộc tính rồi nhấn “
 
 ## Ảnh chờ
 
-Chọn tệp PNG/JPEG cục bộ. Ảnh xuất hiện trước khi chọn, sau khi xóa lựa chọn hoặc khi cửa sổ mục tiêu đóng. Khi thu nhỏ cửa sổ hay gián đoạn tạm thời, đầu ra trong suốt. Điều chỉnh kích thước và vị trí trong OBS; chúng được lưu riêng với vùng ghi. Xóa cài đặt không xóa tệp.
+Chọn tệp PNG/JPEG cục bộ. Ảnh xuất hiện trước khi chọn, sau khi xóa lựa chọn, trong lúc cửa sổ mục tiêu bị thu nhỏ hoặc khi cửa sổ đó đóng. Khi gián đoạn tạm thời, đầu ra trong suốt. Điều chỉnh kích thước và vị trí trong OBS; chúng được lưu riêng với vùng ghi. Xóa cài đặt không xóa tệp.
 
 ## Giới hạn
 

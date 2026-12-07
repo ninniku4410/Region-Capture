@@ -26,7 +26,7 @@ OBS Kaynaklar bölümüne Region Capture ekleyin, Özellikler’i açın ve “A
 
 ## Bekleme resmi
 
-Yerel PNG/JPEG dosyası seçin. Resim seçimden önce, seçim temizlendiğinde veya hedef pencere kapatıldığında görünür. Küçültme ve geçici kesintilerde çıktı şeffaftır. Boyutu ve konumu OBS’de ayarlayın; yakalamadan ayrı kaydedilir. Ayarı kaldırmak dosyayı silmez.
+Yerel PNG/JPEG dosyası seçin. Resim seçimden önce, seçim temizlendiğinde, hedef pencere simge durumuna küçültülmüşken veya kapatıldığında görünür. Geçici kesintilerde çıktı şeffaftır. Boyutu ve konumu OBS’de ayarlayın; yakalamadan ayrı kaydedilir. Ayarı kaldırmak dosyayı silmez.
 
 ## Sınırlamalar
 

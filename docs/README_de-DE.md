@@ -26,7 +26,7 @@ Region Capture als OBS-Quelle hinzufügen, Eigenschaften öffnen und „Bereich 
 
 ## Platzhalterbild
 
-Wählen Sie eine lokale PNG/JPEG-Datei. Das Bild erscheint nur vor der Auswahl, nach dem Zurücksetzen oder wenn das Zielfenster geschlossen wurde. Bei Minimierung oder vorübergehenden Unterbrechungen bleibt die Ausgabe transparent. Größe und Position lassen sich in OBS einstellen und werden getrennt von der Aufnahme gespeichert. Das Entfernen der Einstellung löscht die Datei nicht.
+Wählen Sie eine lokale PNG/JPEG-Datei. Das Bild erscheint nur vor der Auswahl, nach dem Zurücksetzen, solange das Zielfenster minimiert ist, oder wenn es geschlossen wurde. Bei vorübergehenden Unterbrechungen bleibt die Ausgabe transparent. Größe und Position lassen sich in OBS einstellen und werden getrennt von der Aufnahme gespeichert. Das Entfernen der Einstellung löscht die Datei nicht.
 
 ## Einschränkungen
 

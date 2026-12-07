@@ -15,8 +15,8 @@ Region Capture is a free, open-source, unofficial plugin for **OBS Studio** on W
 - **Automatic canvas fit**: oversized captures and standby images are scaled down to the OBS base canvas without stretching or enlarging smaller content. On confirmation, plain unlocked scene items may have their position and scale adjusted to fit; custom bounds, rotations, locked items and groups remain under OBS control; existing crop values are retained.
 - **Clear selection**: forget the target and saved crop, retaining the standby-image settings.
 - **Selection controls**: a visible instruction panel, muted gray/amber selection colors changing to pale green after dragging, Confirm/Cancel, Esc and right-click cancellation.
-- **Local standby image**: select a local image file. It appears before selection or after the target window closes, not during temporary capture interruptions. Image and capture transforms are saved separately.
-- **Privacy-conscious target handling**: strict identity checks suppress capture on mismatch or loss. A configured standby image appears only when no target is selected or the original window closes.
+- **Local standby image**: select a local image file. It appears before selection, while the target window is minimized, or after it closes, not during temporary capture interruptions. Image and capture transforms are saved separately.
+- **Privacy-conscious target handling**: strict identity checks suppress capture on mismatch or loss. A configured standby image appears only when no target is selected or the original window is minimized or closed.
 - **Some games** may work by reusing an explicitly targeted, already-hooked OBS Game Capture source. Fullscreen games are not guaranteed to work.
 
 ## Install (Windows x64)
@@ -60,7 +60,7 @@ Only the Region Capture folder is removed. OBS Studio itself, other plugins and 
 
 1. In **Standby Image File**, browse to a local image such as PNG or JPEG. OBS Image sources are not required.
 2. Adjust the image position and size directly in the OBS canvas. Oversized images are automatically reduced to fit the base canvas.
-3. The image layout is restored after clearing the selection or closing the target window. Minimization, title mismatch and temporary capture interruptions show transparency instead.
+3. The image layout is restored after clearing the selection, or while the target window is minimized or closed. Title mismatch and temporary capture interruptions show transparency instead.
 4. Click **Clear standby image** to unset the file without deleting it from your PC.
 
 When selecting a new target, standby rendering is suppressed during the selection overlay to avoid a transient image flash. The **Clear capture selection** button and the main selection button are on separate rows in the standard OBS properties UI.
@@ -69,7 +69,7 @@ When selecting a new target, standby rendering is suppressed during the selectio
 
 - **No desktop-region capture mode** is implemented. A missing target never triggers automatic display-capture fallback.
 - Other OBS sources, such as **Display Capture**, can still show private desktop content independently of this plugin.
-- Exact window title and identity checking can stop output when a browser title changes. Window minimization and some protected/fullscreen game windows may not work.
+- Exact window title and identity checking can stop output when a browser title changes. Some protected/fullscreen game windows may not work.
 - The pixel crop follows the window position; resizing the target window does not proportionally resize the selected rectangle.
 - **Restart behavior:** If OBS alone restarts while the target window stays open, capture resumes. After the target application or Windows restarts, capture is not restored automatically (standby image or transparent output); select the region again. Another window is never captured in its place.
 - **Same-named windows:** OBS finds windows by title, class and executable, not by a unique window handle. If another window with exactly the same title is open (for example two windows of the same app), Region Capture refuses the selection or outputs transparency until only one remains, so that the other window is never shown. While hidden, a warning with instructions appears at the top of the source's properties.

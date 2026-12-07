@@ -26,7 +26,7 @@ Añade Region Capture en Fuentes de OBS, abre Propiedades y pulsa «Arrastrar pa
 
 ## Imagen de espera
 
-Selecciona un archivo PNG/JPEG local. La imagen aparece antes de seleccionar, al borrar la selección o al cerrar la ventana objetivo. La minimización y las interrupciones temporales producen una salida transparente. Ajusta el tamaño y la posición en OBS; se guardan por separado de la captura. Quitar la imagen no borra el archivo.
+Selecciona un archivo PNG/JPEG local. La imagen aparece antes de seleccionar, al borrar la selección, mientras la ventana objetivo está minimizada o al cerrarla. Las interrupciones temporales producen una salida transparente. Ajusta el tamaño y la posición en OBS; se guardan por separado de la captura. Quitar la imagen no borra el archivo.
 
 ## Limitaciones
 
