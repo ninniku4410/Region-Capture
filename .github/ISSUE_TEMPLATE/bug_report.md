@@ -1,6 +1,6 @@
 ---
 name: Bug report
-description: Report a reproducible Region Capture issue
+about: Report a reproducible Region Capture issue
 labels: [bug]
 ---
 
