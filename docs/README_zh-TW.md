@@ -1,4 +1,4 @@
-# Region Capture · v1.0.0
+# Region Capture · v1.0.1
 
 [English](../README.md) | [日本語](README_ja-JP.md) | [한국어](README_ko-KR.md) | [简体中文](README_zh-CN.md) | [繁體中文](README_zh-TW.md) | [Español](README_es-ES.md) | [Português (Brasil)](README_pt-BR.md) | [Русский](README_ru-RU.md) | [Deutsch](README_de-DE.md) | [Français](README_fr-FR.md) | [Polski](README_pl-PL.md) | [Türkçe](README_tr-TR.md) | [Bahasa Indonesia](README_id-ID.md) | [Italiano](README_it-IT.md) | [Tiếng Việt](README_vi-VN.md)
 
@@ -12,7 +12,9 @@ Region Capture 是適用於 Windows 的免費 OBS Studio 外掛。拖曳選取�
 
 ## 安裝 (Windows 64 位元)
 
-完全關閉 OBS。從 Releases 下載 `Region_Capture_Manual_v1.0.0.zip`，解壓縮後將 `obs-region-capture` 資料夾複製到 `C:\ProgramData\obs-studio\plugins\`。確認 `bin\64bit\obs-region-capture.dll` 與 `data\locale` 中的 15 個 `.ini` 檔案存在，接著重新啟動 OBS。若有提供安裝程式，也可使用 `Region_Capture_Setup_v1.0.0.exe`。
+完全關閉 OBS。從 Releases 下載 `Region_Capture_Manual_v1.0.1.zip`，解壓縮後將 `obs-region-capture` 資料夾複製到 `C:\ProgramData\obs-studio\plugins\`。確認 `bin\64bit\obs-region-capture.dll` 與 `data\locale` 中的 15 個 `.ini` 檔案存在，接著重新啟動 OBS。若有提供安裝程式，也可使用 `Region_Capture_Setup_v1.0.1.exe`。
+
+更新自行編譯的版本時，請將 DLL 和 `obs-region-capture\data\locale\` 中的 15 個語言檔案一併換成同一原始碼套件中的檔案。只換 DLL 會缺少新控制項的翻譯。隨附的 `Install-Windows.ps1` 會安裝兩者。
 
 **執行需求：** OBS Studio 32 或更新版本（64 位元）。較舊的 OBS 無法載入此外掛。
 
@@ -22,11 +24,20 @@ Region Capture 是適用於 Windows 的免費 OBS Studio 外掛。拖曳選取�
 
 ## 使用方式
 
-在 OBS 的來源清單新增 Region Capture，開啟屬性，按下「在畫面上拖曳以選取區域」，拖曳選取範圍，再按綠色勾號確認。可使用 Esc、右鍵或取消按鈕中止。按「清除擷取範圍選取」可清除目標與裁切座標。
+在 OBS 的來源清單新增 Region Capture，開啟屬性，按下**在畫面上拖曳以選取區域**，然後在目標視窗上拖曳選取範圍。按綠色 ✓ 或 Enter 完成選取；取消按鈕、×、滑鼠右鍵或 Esc 可放棄此次選取。
+
+**立即套用擷取範圍**決定新範圍何時生效。
+
+- **關閉（預設）：** 按下 ✓ 後回到屬性視窗。檢視上方預覽中的新範圍，按該視窗的 **OK** 套用。取消、Esc 或關閉屬性視窗會放棄尚未套用的候選範圍。
+- **開啟：** 按下 ✓ 後立即套用，並透過 OBS 的正常 OK 操作關閉屬性視窗。
+
+此設定依來源儲存。Region Capture 的屬性使用炭灰色背景、標題和預覽邊框，其他來源維持 OBS 佈景主題。套用前，候選範圍只顯示於屬性視窗內，不會出現在此來源的輸出中。不再使用獨立的確認視窗。
+
+確認期間，候選座標顯示在預覽上方，原有數字座標欄位隱藏，預設值按鈕暫時停用。再次拖曳可取代候選範圍。擷取方式、游標和待機圖片仍可照常修改，預覽也會更新。**取消**會放棄候選範圍並恢復開啟屬性時的設定。**清除擷取範圍選取**會放棄候選範圍，重設目標和座標，保留待機圖片。沒有候選範圍時，數字座標欄位仍直接生效。
 
 ## 待機圖片
 
-選擇本機 PNG/JPEG 檔案。待機圖片僅在未選取、清除選取、目標視窗最小化期間或目標視窗關閉時顯示。暫時擷取中斷時輸出透明。在 OBS 中調整圖片大小及位置，與擷取畫面分開儲存。清除設定不會刪除原始檔案。
+選擇本機 PNG/JPEG 檔案。待機圖片會在未選取、清除選取、原視窗最小化或關閉時，或原視窗標題／類別名稱改變時（例如將瀏覽器分頁分離成新視窗）顯示。暫時擷取中斷時輸出透明。在 OBS 中調整圖片大小及位置，與擷取畫面分開儲存。清除設定不會刪除原始檔案。
 
 ## 注意事項
 
@@ -35,7 +46,7 @@ Region Capture 是適用於 Windows 的免費 OBS Studio 外掛。拖曳選取�
 - **重新啟動後：** 目標視窗維持開啟、僅重新啟動 OBS 時會恢復擷取。目標程式或 Windows 重新啟動後不會自動恢復（顯示待機圖片或透明），需要重新選取範圍。不會改為顯示其他視窗。
 - **同名視窗：** OBS 以標題、類別與執行檔名稱（而非唯一控制代碼）尋找視窗。若另有一個標題完全相同的視窗開啟，外掛會拒絕選取，或在只剩一個視窗之前輸出透明畫面。 隱藏期間，來源內容視窗頂端會顯示附有解決方法的警告。
 - 無法選取位於其他虛擬桌面等未顯示在畫面上的視窗。
-- **擷取方式：** 若遊戲等視窗顯示為黑畫面，請在來源內容中將「擷取方式」設為 WGC。「自動」也會對瀏覽器（Chrome、Edge、Firefox）與 Office 使用 WGC。在部分 Windows 版本中，使用 WGC 時目標視窗周圍可能出現黃色邊框（Windows 的行為）。重複使用現有的視窗/遊戲擷取來源時，會使用該來源本身的方式。
+- **擷取方式：**「自動」模式在 OBS 支援 WGC 時會優先使用 WGC；否則保留 OBS 原本的自動選擇（通常為 BitBlt）。無法可靠地將黑色畫面判定為擷取失敗。如有問題，請手動選擇 BitBlt 或 WGC。部分 Windows 版本使用 WGC 時會出現黃色邊框。重複使用現有視窗／遊戲擷取來源時，會保留該來源本身的設定。
 - **不擷取音訊。** 如需音訊，請另外加入 OBS 音訊來源（例如「應用程式音訊擷取」）。
 - **擷取游標** 設定也會變更 Region Capture 重複使用的現有遊戲/視窗擷取來源的游標設定，刪除 Region Capture 後該變更仍會保留。
 - 當包含所有螢幕的矩形超過 4000 萬像素時，無法選取範圍。
@@ -44,7 +55,7 @@ Region Capture 是適用於 Windows 的免費 OBS Studio 外掛。拖曳選取�
 
 免費開放原始碼，附有對應原始碼與 GNU GPL 第 2 版授權條款。並非 OBS Project 的官方產品。歡迎母語使用者協助校對翻譯。
 
-Copyright (C) 2026 ninniku4410。以 GNU GPL 第 2 版或（您可選擇的）任何更新版本授權，不提供任何擔保。所有發佈套件皆包含完整的對應原始碼，包括建置、封裝指令碼與安裝程式指令碼（`installer.iss`）。外部元件僅有 OBS Studio 的 libobs（GPL-2.0-or-later）與 Microsoft Visual C++ 執行階段；安裝程式以 Inno Setup 製作。
+Copyright (C) 2026 ninniku4410。以 GNU GPL 第 2 版或（您可選擇的）任何更新版本授權，不提供任何擔保。所有發佈套件皆包含完整的對應原始碼，包括建置、封裝指令碼與安裝程式指令碼（`installer.iss`）。外部元件僅有 OBS Studio 的 libobs（GPL-2.0-or-later）、OBS 隨附的 Qt 6與 Microsoft Visual C++ 執行階段；安裝程式以 Inno Setup 製作。
 
 
 ## 支持開發

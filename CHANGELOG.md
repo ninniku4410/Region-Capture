@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.1
+
+- **Preview within Properties:** by default, finish a drag selection with ✓ or Enter and review the live candidate in the existing Region Capture Properties preview. No separate confirmation window. Until the Properties OK is pressed, the candidate is not sent to the source's output; Cancel discards the uncommitted selection. The existing capture or standby output continues while reviewing.
+- **Immediate application:** added a per-source **Apply capture region immediately** checkbox, off by default. When enabled, confirming a valid region applies it and closes Properties through OBS's normal OK action. Canceled or invalid selections do not close the dialog.
+- **Properties appearance:** lighter charcoal-gray background, clear settings heading and preview border distinguish this dialog from the live canvas. Other OBS source dialogs retain their theme. Candidate coordinates and the unapplied-status label are shown while reviewing.
+- **Automatic capture method:** prefer WGC when OBS reports WGC is available for the private window capture; otherwise use OBS Automatic. Explicit BitBlt and WGC settings are unchanged. This reduces some black-capture cases but cannot detect all capture failures.
+- **Browser tab detachment:** if the selected original window changes its verified title/class, show the configured standby image or transparency, without automatically choosing a newly detached window. Capture can resume when the original identity returns, or the user can select again.
+- **Localization and packaging:** updated all 15 interface languages and usage documentation. Qt 6 Widgets from the matching OBS development SDK is required to build; OBS supplies the runtime. Retained the same plugin ID, installation location and installer AppId for in-place updates.
+- **Build fix:** explicitly convert the preview window handle to HWND for GetClientRect.
+
 ## v1.0.0 (first public release)
 
 - Automatic window recognition and window-following region capture.
