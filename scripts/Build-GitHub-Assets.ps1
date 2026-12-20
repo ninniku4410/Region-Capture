@@ -6,9 +6,9 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Build-GitHub-Assets.ps1
 #
 # Output in .\publish:
-#   Region_Capture_Manual_v1.0.0.zip   (DLL, 15 locales, docs, LICENSE, source ZIP)
-#   Region_Capture_Setup_v1.0.0.exe    (Inno Setup, same payload as the manual ZIP)
-#   Region_Capture_Source_v1.0.0.zip   (complete corresponding source)
+#   Region_Capture_Manual_v1.0.1.zip   (DLL, 15 locales, docs, LICENSE, source ZIP)
+#   Region_Capture_Setup_v1.0.1.exe    (Inno Setup, same payload as the manual ZIP)
+#   Region_Capture_Source_v1.0.1.zip   (complete corresponding source)
 #   SHA256SUMS.txt
 #
 # This script never compiles the plugin and never changes an OBS installation.
@@ -23,7 +23,7 @@ Set-StrictMode -Version Latest
 
 $root = Split-Path -Parent $PSScriptRoot
 if (!$DllPath) { $DllPath = Join-Path $root 'build\Release\obs-region-capture.dll' }
-$version = '1.0.0'
+$version = '1.0.1'
 $publish = Join-Path $root 'publish'
 $payload = Join-Path $root 'payload'
 $stage = Join-Path $payload 'obs-region-capture'
@@ -66,6 +66,8 @@ if ((Get-Item -LiteralPath $DllPath).Length -lt 4096) { throw 'DLL is unexpected
 $placeholder = 'YOUR' + '_NAME'
 $placeholderFiles = @('README.md', 'installer.iss', 'src\region-source.cpp', 'src\selector.cpp',
                       'src\selector.h', 'src\canvas-fit.h', 'src\canvas-fit-test.cpp',
+                      'src\properties-preview.cpp', 'src\properties-preview.h',
+                      'src\properties-dialog.cpp', 'src\properties-dialog.h',
                       'scripts\Build-GitHub-Assets.ps1')
 foreach ($rel in $placeholderFiles) {
     $path = Join-Path $root $rel
@@ -108,7 +110,7 @@ try {
     $sourceRoot = Join-Path $work 'region-capture'
     New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
     foreach ($name in @('CMakeLists.txt', 'LICENSE', 'README.md', 'SUPPORT.md', 'CHANGELOG.md', 'SECURITY.md',
-                        'TEST_PLAN_JA.md', 'installer.iss', '.gitignore')) {
+                        'TEST_PLAN_JA.md', 'RELEASE_NOTES_v1.0.1.md', 'installer.iss', '.gitignore')) {
         Copy-Item -LiteralPath (Join-Path $root $name) -Destination $sourceRoot
     }
     foreach ($folder in @('src', 'data', 'docs', 'scripts', '.github')) {

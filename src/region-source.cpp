@@ -1,7 +1,7 @@
 // Region Capture - OBS Studio plugin
 // Copyright (C) 2026 ninniku4410
 // SPDX-License-Identifier: GPL-2.0-or-later
-// OBS Region Capture v1.0.0: render fix and stable transparent dimensions.
+// OBS Region Capture v1.0.1: render fix and stable transparent dimensions.
 // Render texrender output with the texture explicitly bound to OBS's base effect.
 // Return stored crop dimensions even before the child capture is hooked.
 // Never render the desktop as a fallback.
@@ -12,6 +12,7 @@
 #include <graphics/graphics.h>
 #include <callback/proc.h>
 #include <windows.h>
+#include <dwmapi.h>
 #include <initializer_list>
 #include <cstdint>
 #include <util/windows/window-helpers.h>
@@ -26,7 +27,11 @@
 #include <vector>
 
 #include "selector.h"
+#include "properties-preview.h"
+#include "properties-dialog.h"
 #include "canvas-fit.h"
+#include "window-identity.h"
+#include "auto-capture-method.h"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("obs-region-capture", "en-US")
@@ -52,7 +57,12 @@ struct Source {
     std::string anchored_exe;
     Region region;
     bool include_cursor = true;
+    // Set once by create(). Confirmation previews have their own capture and
+    // never change scene transforms or the settings of a reused live source.
+    bool preview_only = false;
     std::atomic<bool> selecting{false};
+    std::atomic<bool> reviewing{false}; // uncommitted candidate in native Properties
+    QPointer<QDialog> reviewing_dialog; // UI-thread only, cleared before candidate ref is released
     // The advertised source size and render mode change together. Scene-item
     // transforms are saved/restored on the UI thread, never in video_render.
     std::atomic<bool> standby_layout{true};
@@ -95,9 +105,17 @@ std::wstring utf8_to_wide(const std::string &str);
 struct SelectionRequest {
     Source *owner;
     obs_source_t *owner_ref;
-    RECT window_rect; // on-screen target client area
-    int source_w;
-    int source_h;
+    HWND parent = nullptr;
+    // Track the actual Qt dialog opened at the start of this request. HWNDs
+    // can be recycled; the guarded pointer is cleared if the dialog dies.
+    QPointer<QDialog> properties_dialog;
+    bool from_standard_properties = false;
+    bool apply_immediately = false;
+    bool holds_selecting = true;
+    bool staged_in_properties = false;
+    // Contains only the candidate target/crop. It is NOT the owner's settings
+    // object: obs_source_get_settings() returns a reference, not a copy.
+    obs_data_t *pending = nullptr;
 };
 
 bool is_window(obs_source_t *src) {
@@ -214,8 +232,9 @@ bool ready(obs_source_t *src) {
 }
 
 // Validate the original HWND as well as the OBS capture source. A closed
-// window MUST produce transparent video, never a desktop rectangle or an old
-// frame. Exact title matching is intentionally strict (privacy first).
+// window MUST NOT expose an old frame or desktop content; an explicitly
+// configured standby image may be rendered instead. Exact title matching
+// is intentionally strict (privacy first).
 bool ready_snapshot(const TargetSnapshot &snap) {
     if (!ready(snap.source)) return false;
     if (!snap.auto_mode) return true;
@@ -228,7 +247,8 @@ bool ready_snapshot(const TargetSnapshot &snap) {
     ms_get_window_title(&title, hwnd);
     ms_get_window_class(&cls, hwnd);
     const bool identical = title.array && cls.array &&
-        snap.anchored_title == title.array && snap.anchored_class == cls.array;
+        region_capture::same_window_identity(snap.anchored_title, snap.anchored_class,
+                                             title.array, cls.array);
     dstr_free(&title); dstr_free(&cls);
     if (!identical) return false;
     std::string hooked_title, hooked_class, hooked_exe;
@@ -292,6 +312,7 @@ void refresh_properties_ui(void *opaque) {
 
 void report_ambiguity(Source *s, bool ambiguous) {
     if (s->reported_ambiguous.exchange(ambiguous) == ambiguous) return;
+    if (s->preview_only) return;
     // The window title is deliberately not logged: logs are often shared.
     blog(ambiguous ? LOG_WARNING : LOG_INFO,
          ambiguous ? "obs-region-capture: another window with the same title is open; output hidden until only one remains"
@@ -348,26 +369,53 @@ void update_cursor(obs_source_t *target, bool enable) {
     obs_data_release(settings);
 }
 
-// Capture method of Region Capture's own (private) Window Capture.
-// Same values as OBS Window Capture's "method": 0 = Automatic, 1 = BitBlt,
-// 2 = Windows Graphics Capture. Automatic already uses WGC for browsers and
-// Office; many games need WGC to avoid a black image. OBS falls back to BitBlt
-// by itself where WGC is unavailable.
+// Capture method of Region Capture's own private Window Capture.
+// OBS's Automatic chooses from known window classes; it does not detect
+// failed/black output. Prefer WGC on supported hosts instead of relying on
+// that class list. On hosts without WGC, retain OBS Automatic (BitBlt).
+// A legitimately black video frame cannot safely indicate capture failure.
 constexpr long long kMethodAuto = 0, kMethodWgc = 2;
 long long capture_method(obs_data_t *settings) {
     const long long m = obs_data_get_int(settings, "capture_method");
     return (m < kMethodAuto || m > kMethodWgc) ? kMethodAuto : m;
 }
 
-// Only ever applied to the private capture Region Capture created itself;
-// an existing Window/Game Capture that is reused keeps its own method.
-void update_method(obs_source_t *target, long long method) {
+// Ask OBS's own Window Capture properties whether WGC is available. The
+// "method" list disables WGC when OBS's WGC backend is unsupported. This
+// avoids guessing from the OS build number or a video's pixel content.
+bool private_wgc_available(obs_source_t *target) {
+    if (!target || !is_window(target)) return false;
+    obs_properties_t *props = obs_source_properties(target);
+    if (!props) return false;
+    bool available = false;
+    obs_property_t *methods = obs_properties_get(props, "method");
+    if (methods && obs_property_get_type(methods) == OBS_PROPERTY_LIST) {
+        for (size_t i = 0; i < obs_property_list_item_count(methods); ++i) {
+            if (obs_property_list_item_int(methods, i) == kMethodWgc &&
+                !obs_property_list_item_disabled(methods, i)) {
+                available = true;
+                break;
+            }
+        }
+    }
+    obs_properties_destroy(props);
+    return available;
+}
+
+// Only touch Region Capture's own private source. Reused Window/Game Capture
+// sources keep their settings, as before.
+void update_method(obs_source_t *target, long long requested) {
     if (!target || !is_window(target)) return;
+    const long long effective = region_capture::private_capture_method(
+        requested, requested == kMethodAuto && private_wgc_available(target));
     obs_data_t *settings = obs_source_get_settings(target);
     if (!settings) return;
-    if (obs_data_get_int(settings, "method") != method) {
-        obs_data_set_int(settings, "method", method);
+    if (obs_data_get_int(settings, "method") != effective) {
+        obs_data_set_int(settings, "method", effective);
         obs_source_update(target, settings);
+        blog(LOG_INFO, "obs-region-capture: capture method %s",
+             effective == kMethodWgc ? "WGC" :
+             effective == 1 ? "BitBlt" : "OBS Automatic (WGC unavailable)");
     }
     obs_data_release(settings);
 }
@@ -464,7 +512,8 @@ void update(void *data, obs_data_t *settings) {
     if (unchanged) {
         auto snap = snapshot(s);
         if (snap.source) {
-            update_cursor(snap.source, cursor);
+            if (!s->preview_only || !auto_window.empty())
+                update_cursor(snap.source, cursor);
             if (!auto_window.empty()) update_method(snap.source, method);
             obs_source_release(snap.source);
         }
@@ -487,6 +536,9 @@ void update(void *data, obs_data_t *settings) {
         obs_data_set_int(cfg, "method", method);
         new_target = obs_source_create_private("window_capture", "RegionCapture private target", cfg);
         obs_data_release(cfg);
+        // Resolve Automatic before the new source is attached and rendered.
+        // WGC is preferred on supported hosts, regardless of window class.
+        if (new_target) update_method(new_target, method);
     } else if (!uuid.empty()) {
         new_target = obs_get_source_by_uuid(uuid.c_str());
         if (new_target && (!supported(new_target) || new_target == s->owner ||
@@ -517,7 +569,8 @@ void update(void *data, obs_data_t *settings) {
         obs_source_release(old_target);
     }
     if (new_target) {
-        update_cursor(new_target, cursor);
+        if (!s->preview_only || !auto_window.empty())
+            update_cursor(new_target, cursor);
         obs_data_t *target_settings = obs_source_get_settings(new_target);
         s->title_only_match.store(target_settings && obs_data_get_int(target_settings, "priority") == 1);
         obs_data_release(target_settings);
@@ -535,6 +588,7 @@ void defaults(obs_data_t *settings) {
     obs_data_set_default_int(settings, "region_w", 0); // 0 = entire remaining width
     obs_data_set_default_int(settings, "region_h", 0);
     obs_data_set_default_bool(settings, "include_cursor", true);
+    obs_data_set_default_bool(settings, "apply_selection_immediately", false);
     obs_data_set_default_int(settings, "capture_method", kMethodAuto);
     obs_data_set_default_string(settings, "standby_file", "");
 }
@@ -614,9 +668,9 @@ std::string encode_field(const char *input) {
     return out;
 }
 
-// A missing hook or a changed title is NOT proof that the selected window
-// closed. Keep the capture layout and fail closed (transparent).
-// Minimization is handled separately (target_minimized).
+// A missing hook is NOT proof that the selected window closed.
+// Keep temporary hook interruptions transparent; minimization and verified
+// identity changes are separate explicit standby conditions.
 bool target_closed(const TargetSnapshot &snap) {
     if (snap.anchored_hwnd) {
         if (!IsWindow(snap.anchored_hwnd)) return true;
@@ -639,9 +693,35 @@ bool target_minimized(const TargetSnapshot &snap) {
     return pid != 0 && pid == snap.anchored_pid && IsIconic(snap.anchored_hwnd);
 }
 
+// Browser tab detachment (or switching to another tab) often changes the
+// title of the ORIGINAL window while its HWND and PID stay valid. The old
+// capture can no longer be trusted, but leaving the scene transparent looks
+// black when the OBS canvas is black. Show the user's configured standby
+// image instead. Do NOT follow a new HWND based on a matching title alone:
+// that could capture a different tab or window without user approval.
+// Failure to read window identity is NOT proof of a change; keep that case
+// transparent rather than guessing which window should be shown.
+bool target_identity_changed(const TargetSnapshot &snap) {
+    if (!snap.auto_mode || !snap.anchored_hwnd || !IsWindow(snap.anchored_hwnd))
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(snap.anchored_hwnd, &pid);
+    if (!pid || pid != snap.anchored_pid) return false;
+    struct dstr title = {}, cls = {};
+    ms_get_window_title(&title, snap.anchored_hwnd);
+    ms_get_window_class(&cls, snap.anchored_hwnd);
+    const bool changed = title.array && cls.array &&
+        !region_capture::same_window_identity(snap.anchored_title, snap.anchored_class,
+                                              title.array, cls.array);
+    dstr_free(&title);
+    dstr_free(&cls);
+    return changed;
+}
+
 bool wants_standby(const TargetSnapshot &snap) {
     return region_capture::use_standby(snap.has_configured_target,
-                                       target_closed(snap) || target_minimized(snap));
+                                       target_closed(snap) || target_minimized(snap) ||
+                                       target_identity_changed(snap));
 }
 
 void refresh_canvas(Source *s) {
@@ -843,82 +923,299 @@ void sync_layout_ui(void *opaque) {
 }
 
 void request_layout_sync(Source *s) {
+    if (s->preview_only) {
+        // This private source has no scene items. Its preview display fits
+        // the image itself; enumerating/modifying live scenes is unnecessary.
+        auto snap = snapshot(s);
+        s->standby_layout.store(wants_standby(snap));
+        release_snapshot(snap);
+        s->layout_initialized.store(true);
+        s->capture_fit_pending.store(false);
+        return;
+    }
     if (s->layout_pending.exchange(true)) return;
     auto *ref = obs_source_get_ref(s->owner);
     if (!ref) { s->layout_pending.store(false); return; }
     obs_queue_task(OBS_TASK_UI, sync_layout_ui, new LayoutRequest{s, ref}, false);
 }
 
-void auto_select_finished(void *opaque, bool accepted, RECT chosen, HWND hwnd, RECT client_rect) {
-    auto *req = static_cast<SelectionRequest *>(opaque);
-    if (accepted && hwnd && IsWindow(hwnd) &&
-        client_rect.right > client_rect.left && client_rect.bottom > client_rect.top) {
-        struct dstr title = {}, cls = {}, exe = {};
-        ms_get_window_title(&title, hwnd);
-        ms_get_window_class(&cls, hwnd);
-        ms_get_window_exe(&exe, hwnd);
-        DWORD pid = 0;
-        GetWindowThreadProcessId(hwnd, &pid);
-        const bool valid = title.array && *title.array && cls.array && *cls.array &&
-                           exe.array && *exe.array && pid != 0;
-        // Refuse a window that cannot be told apart from another window.
-        const bool duplicate = valid &&
-            count_identity_windows(title.array, exe.array, false) > 1;
-        if (valid && !duplicate) {
-            const std::string window_id = encode_field(title.array) + ":" +
-                encode_field(cls.array) + ":" + encode_field(exe.array);
-            ExistingCaptureMatch match{title.array, cls.array, exe.array, ""};
-            obs_enum_sources(find_matching_existing, &match);
-            obs_data_t *cfg = obs_source_get_settings(req->owner_ref);
-            obs_data_set_string(cfg, "target_uuid", match.uuid.c_str());
-            obs_data_set_string(cfg, "auto_window", match.uuid.empty() ? window_id.c_str() : "");
-            obs_data_set_string(cfg, "auto_title", title.array);
-            obs_data_set_string(cfg, "auto_class", cls.array);
-            obs_data_set_string(cfg, "auto_exe", exe.array);
-            obs_data_set_int(cfg, "auto_pid", static_cast<long long>(pid));
-            obs_data_set_int(cfg, "auto_hwnd", static_cast<long long>(reinterpret_cast<intptr_t>(hwnd)));
-            // Client pixels, not absolute desktop coordinates. This rectangle
-            // follows the selected window as it moves on the desktop.
-            obs_data_set_int(cfg, "region_x", chosen.left - client_rect.left);
-            obs_data_set_int(cfg, "region_y", chosen.top - client_rect.top);
-            const int region_w = std::clamp(static_cast<int>(chosen.right - chosen.left), 0, 16384);
-            const int region_h = std::clamp(static_cast<int>(chosen.bottom - chosen.top), 0, 16384);
-            obs_data_set_int(cfg, "region_w", region_w);
-            obs_data_set_int(cfg, "region_h", region_h);
-            const long long revision = obs_data_get_int(cfg, "selection_revision");
-            obs_data_set_int(cfg, "selection_revision", revision < 0 || revision >= 2147483647 ? 1 : revision + 1);
-            obs_source_update(req->owner_ref, cfg);
-            obs_data_release(cfg);
-            request_layout_sync(req->owner);
-            blog(LOG_INFO, "obs-region-capture: auto-selected window %s", exe.array);
-        } else {
-            const auto msg = localized_wide(duplicate ? "Error.DuplicateWindow"
-                                                      : "Error.WindowUnavailable");
-            const auto title = localized_wide("Dialog.Title");
-            MessageBoxW(nullptr, msg.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION);
-        }
-        dstr_free(&title); dstr_free(&cls); dstr_free(&exe);
+// Release one selection transaction on the UI thread. A strong source ref
+// keeps Source alive even if its scene item is removed while a dialog is open.
+void finish_selection(SelectionRequest *req) {
+    if (req->holds_selecting) req->owner->selecting.store(false);
+    if (req->staged_in_properties) {
+        req->owner->reviewing_dialog.clear();
+        req->owner->reviewing.store(false);
     }
-    req->owner->selecting.store(false);
+    obs_data_release(req->pending);
     obs_source_release(req->owner_ref);
     delete req;
 }
 
+void selection_error(SelectionRequest *req, const char *key) {
+    const auto message = localized_wide(key);
+    const auto title = localized_wide("Dialog.Title");
+    const HWND parent = req->parent && IsWindow(req->parent) ? req->parent : nullptr;
+    MessageBoxW(parent, message.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION);
+}
+
+bool selection_origin_open(const SelectionRequest *req) {
+    return IsWindow(req->parent) &&
+        (!req->from_standard_properties ||
+         (req->properties_dialog && req->properties_dialog->isVisible()));
+}
+
+// A preview can stay open while the chosen window closes, changes identity,
+// or gains a same-named sibling. Validate again at OK, not just at drag time.
+bool pending_window_available(SelectionRequest *req, bool *duplicate) {
+    *duplicate = false;
+    if (!req->pending || obs_source_removed(req->owner_ref)) return false;
+    const HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(
+        obs_data_get_int(req->pending, "auto_hwnd")));
+    if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!pid || pid != static_cast<DWORD>(obs_data_get_int(req->pending, "auto_pid"))) return false;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
+        return false;
+    struct dstr title = {}, cls = {}, exe = {};
+    ms_get_window_title(&title, hwnd);
+    ms_get_window_class(&cls, hwnd);
+    ms_get_window_exe(&exe, hwnd);
+    const bool same = title.array && cls.array && exe.array &&
+        std::strcmp(title.array, obs_data_get_string(req->pending, "auto_title")) == 0 &&
+        std::strcmp(cls.array, obs_data_get_string(req->pending, "auto_class")) == 0 &&
+        astrcmpi(exe.array, obs_data_get_string(req->pending, "auto_exe")) == 0;
+    if (same) *duplicate = count_identity_windows(title.array, exe.array, false) > 1;
+    dstr_free(&title); dstr_free(&cls); dstr_free(&exe);
+    return same && !*duplicate;
+}
+
+bool commit_selection(SelectionRequest *req) {
+    if (obs_source_removed(req->owner_ref) || !selection_origin_open(req)) return false;
+    bool duplicate = false;
+    if (!pending_window_available(req, &duplicate)) {
+        selection_error(req, duplicate ? "Error.DuplicateWindow" : "Error.WindowUnavailable");
+        return false;
+    }
+    // Apply only target/crop fields. In particular, never copy transient
+    // preview flags or overwrite unrelated options with an earlier snapshot.
+    obs_data_t *current = obs_source_get_settings(req->owner_ref);
+    const long long revision = obs_data_get_int(current, "selection_revision");
+    obs_data_release(current);
+    obs_data_set_int(req->pending, "selection_revision",
+                     revision < 0 || revision >= 2147483647 ? 1 : revision + 1);
+    obs_source_update(req->owner_ref, req->pending);
+    request_layout_sync(req->owner);
+    // Do not log window titles: logs can be shared with other people.
+    blog(LOG_INFO, "obs-region-capture: selected range applied");
+    return true;
+}
+
+// The pending capture's source is private and has no scene items. Its
+// non-crop options follow the still-usable native Properties controls;
+// the candidate target and crop never enter the live settings before OK.
+void refresh_properties_candidate(void *opaque, obs_source_t *preview) {
+    auto *req = static_cast<SelectionRequest *>(opaque);
+    if (!preview || obs_source_removed(req->owner_ref)) return;
+    obs_data_t *current = obs_source_get_settings(req->owner_ref);
+    obs_data_t *previous = obs_source_get_settings(preview);
+    obs_data_t *changes = obs_data_create();
+    bool changed = false;
+    const bool cursor = obs_data_get_bool(current, "include_cursor");
+    if (cursor != obs_data_get_bool(previous, "include_cursor")) {
+        obs_data_set_bool(changes, "include_cursor", cursor);
+        changed = true;
+    }
+    const long long method = capture_method(current);
+    if (method != capture_method(previous)) {
+        obs_data_set_int(changes, "capture_method", method);
+        changed = true;
+    }
+    const char *standby = obs_data_get_string(current, "standby_file");
+    if (std::strcmp(standby, obs_data_get_string(previous, "standby_file")) != 0) {
+        obs_data_set_string(changes, "standby_file", standby);
+        changed = true;
+    }
+    if (changed) obs_source_update(preview, changes);
+    obs_data_release(changes);
+    obs_data_release(previous);
+    obs_data_release(current);
+}
+
+bool confirm_properties_candidate(void *opaque) {
+    return commit_selection(static_cast<SelectionRequest *>(opaque));
+}
+
+void dispose_properties_candidate(void *opaque) {
+    finish_selection(static_cast<SelectionRequest *>(opaque));
+}
+
+void review_selection(SelectionRequest *req) {
+    if (!selection_origin_open(req) || obs_source_removed(req->owner_ref)) {
+        finish_selection(req);
+        return;
+    }
+    bool duplicate = false;
+    if (!req->properties_dialog || !pending_window_available(req, &duplicate)) {
+        selection_error(req, !req->properties_dialog ? "Error.PreviewUnavailable" :
+                        duplicate ? "Error.DuplicateWindow" : "Error.WindowUnavailable");
+        finish_selection(req);
+        return;
+    }
+    // Never copy the candidate into the live settings object. OBS's normal
+    // Properties preview draws the real source, so display this private source
+    // instead, just in the existing Properties preview area.
+    obs_data_t *cfg = obs_data_create();
+    defaults(cfg);
+    obs_data_t *current = obs_source_get_settings(req->owner_ref);
+    obs_data_apply(cfg, current);
+    obs_data_release(current);
+    obs_data_apply(cfg, req->pending);
+    obs_data_set_bool(cfg, "_region_capture_preview_only", true);
+    obs_source_t *preview = obs_source_create_private(
+        "obs-region-capture", "RegionCapture selection preview", cfg);
+    obs_data_release(cfg);
+    const QString caption = QString::fromUtf8(obs_module_text("Property.PendingPreview")) +
+        QStringLiteral("  ·  X %1, Y %2  ·  %3 × %4")
+            .arg(static_cast<int>(obs_data_get_int(req->pending, "region_x")))
+            .arg(static_cast<int>(obs_data_get_int(req->pending, "region_y")))
+            .arg(static_cast<int>(obs_data_get_int(req->pending, "region_w")))
+            .arg(static_cast<int>(obs_data_get_int(req->pending, "region_h")));
+    const PropertiesPreviewCallbacks callbacks{
+        req, confirm_properties_candidate, dispose_properties_candidate, refresh_properties_candidate};
+    const bool staged = preview && stage_region_properties_preview(req->properties_dialog, preview, caption, callbacks);
+    obs_source_release(preview);
+    if (!staged) {
+        selection_error(req, "Error.PreviewUnavailable");
+        finish_selection(req);
+        return;
+    }
+    // The dialog owns this request until its OK/Cancel/close or replacement.
+    // Allow another drag to replace it; cancelling that drag keeps it intact.
+    req->staged_in_properties = true;
+    req->holds_selecting = false;
+    req->owner->reviewing_dialog = req->properties_dialog;
+    req->owner->reviewing.store(true);
+    req->owner->selecting.store(false);
+    obs_source_update_properties(req->owner_ref);
+}
+
+void auto_select_finished(void *opaque, bool accepted, RECT chosen, HWND hwnd, RECT client_rect) {
+    auto *req = static_cast<SelectionRequest *>(opaque);
+    if (!accepted || !selection_origin_open(req) || obs_source_removed(req->owner_ref)) {
+        finish_selection(req);
+        return;
+    }
+    if (!hwnd || !IsWindow(hwnd) ||
+        client_rect.right <= client_rect.left || client_rect.bottom <= client_rect.top ||
+        chosen.right <= chosen.left || chosen.bottom <= chosen.top) {
+        selection_error(req, "Error.WindowUnavailable");
+        finish_selection(req);
+        return;
+    }
+    struct dstr title = {}, cls = {}, exe = {};
+    ms_get_window_title(&title, hwnd);
+    ms_get_window_class(&cls, hwnd);
+    ms_get_window_exe(&exe, hwnd);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    const bool valid = title.array && *title.array && cls.array && *cls.array &&
+                       exe.array && *exe.array && pid != 0;
+    const bool duplicate = valid && count_identity_windows(title.array, exe.array, false) > 1;
+    if (valid && !duplicate) {
+        const std::string window_id = encode_field(title.array) + ":" +
+            encode_field(cls.array) + ":" + encode_field(exe.array);
+        ExistingCaptureMatch match{title.array, cls.array, exe.array, ""};
+        obs_enum_sources(find_matching_existing, &match);
+        // Build a separate candidate; no live settings are edited here.
+        req->pending = obs_data_create();
+        obs_data_set_string(req->pending, "target_uuid", match.uuid.c_str());
+        obs_data_set_string(req->pending, "auto_window", match.uuid.empty() ? window_id.c_str() : "");
+        obs_data_set_string(req->pending, "auto_title", title.array);
+        obs_data_set_string(req->pending, "auto_class", cls.array);
+        obs_data_set_string(req->pending, "auto_exe", exe.array);
+        obs_data_set_int(req->pending, "auto_pid", static_cast<long long>(pid));
+        obs_data_set_int(req->pending, "auto_hwnd", static_cast<long long>(reinterpret_cast<intptr_t>(hwnd)));
+        // Client pixels, not absolute desktop coordinates: follows movement.
+        obs_data_set_int(req->pending, "region_x", std::max(0L, chosen.left - client_rect.left));
+        obs_data_set_int(req->pending, "region_y", std::max(0L, chosen.top - client_rect.top));
+        obs_data_set_int(req->pending, "region_w",
+                         std::clamp(static_cast<int>(chosen.right - chosen.left), 0, 16384));
+        obs_data_set_int(req->pending, "region_h",
+                         std::clamp(static_cast<int>(chosen.bottom - chosen.top), 0, 16384));
+    }
+    dstr_free(&title); dstr_free(&cls); dstr_free(&exe);
+    if (!req->pending) {
+        selection_error(req, duplicate ? "Error.DuplicateWindow" : "Error.WindowUnavailable");
+        finish_selection(req);
+        return;
+    }
+    if (req->apply_immediately) {
+        if (commit_selection(req)) {
+            // A second selection in immediate mode supersedes any prior
+            // uncommitted candidate. Never let its OK handler overwrite this.
+            discard_region_properties_preview(req->properties_dialog);
+            // Preserve normal OBS undo/redo and save semantics: activate the
+            // original dialog's real OK button only after a valid commit.
+            // If the host UI is unfamiliar, keep the dialog open rather than
+            // close an unrelated window or bypass its confirmation logic.
+            if (!accept_region_properties_dialog(req->properties_dialog)) {
+                obs_source_update_properties(req->owner_ref);
+                blog(LOG_INFO, "obs-region-capture: selection applied; finish in OBS Properties");
+            }
+        }
+        finish_selection(req);
+    } else {
+        review_selection(req); // kept inside the existing Properties dialog
+    }
+}
+
 void show_auto_selector(void *opaque) {
+    auto *req = static_cast<SelectionRequest *>(opaque);
+    if (!selection_origin_open(req) || obs_source_removed(req->owner_ref)) {
+        finish_selection(req);
+        return;
+    }
     const auto hint = localized_wide("Selector.Instruction");
-    const auto ready = localized_wide("Selector.Ready");
+    const auto ready = localized_wide(req->apply_immediately ? "Selector.ReadyImmediate"
+                                                           : "Selector.ReadyPreview");
     const auto cancel = localized_wide("Selector.Cancel");
-    const auto help = localized_wide("Selector.Hint");
+    const auto help = localized_wide(req->apply_immediately ? "Selector.HintImmediate"
+                                                          : "Selector.HintPreview");
     selector_open_auto(opaque, auto_select_finished,
                        hint.c_str(), ready.c_str(), cancel.c_str(), help.c_str());
 }
 
 bool auto_select_clicked(obs_properties_t *, obs_property_t *, void *opaque) {
     auto *s = static_cast<Source *>(opaque);
-    if (!s || s->selecting.exchange(true)) return false;
+    if (!s || s->preview_only || s->selecting.exchange(true)) return false;
     auto *ref = obs_source_get_ref(s->owner);
     if (!ref) { s->selecting.store(false); return false; }
-    auto *req = new SelectionRequest{s, ref, {}, 0, 0};
+    auto *req = new SelectionRequest{s, ref};
+    HWND active = GetActiveWindow();
+    DWORD parent_pid = 0;
+    if (active) GetWindowThreadProcessId(active, &parent_pid);
+    if (parent_pid == GetCurrentProcessId()) req->parent = GetAncestor(active, GA_ROOT);
+    req->properties_dialog = active_region_properties_dialog(reinterpret_cast<WId>(req->parent));
+    req->from_standard_properties = !req->properties_dialog.isNull();
+    if (req->properties_dialog)
+        req->parent = reinterpret_cast<HWND>(req->properties_dialog->winId());
+    if (!req->parent) {
+        selection_error(req, "Error.PreviewUnavailable");
+        finish_selection(req);
+        return false;
+    }
+    obs_data_t *settings = obs_source_get_settings(ref);
+    req->apply_immediately = obs_data_get_bool(settings, "apply_selection_immediately");
+    obs_data_release(settings);
+    if ((!req->apply_immediately && !req->properties_dialog) ||
+        (s->reviewing.load() && s->reviewing_dialog.data() != req->properties_dialog.data())) {
+        selection_error(req, "Error.PreviewUnavailable");
+        finish_selection(req);
+        return false;
+    }
     obs_queue_task(OBS_TASK_UI, show_auto_selector, req, false);
     return false;
 }
@@ -937,6 +1234,12 @@ bool clear_standby_clicked(obs_properties_t *, obs_property_t *, void *opaque) {
 bool clear_selection_clicked(obs_properties_t *, obs_property_t *, void *opaque) {
     auto *s = static_cast<Source *>(opaque);
     if (!s || s->selecting.load()) return false;
+    if (s->reviewing.load()) {
+        const auto dialog = active_region_properties_dialog(reinterpret_cast<WId>(GetActiveWindow()));
+        if (!dialog || dialog.data() != s->reviewing_dialog.data()) return false;
+        discard_region_properties_preview(dialog);
+        if (s->reviewing.load()) return false;
+    }
     obs_data_t *cfg = obs_source_get_settings(s->owner);
     if (!cfg) return false;
     for (const char *key : {"target_uuid", "auto_window", "auto_title", "auto_class", "auto_exe"})
@@ -959,6 +1262,9 @@ obs_properties_t *properties(void *data) {
         obs_property_text_set_info_type(warn, OBS_TEXT_INFO_WARNING);
         obs_property_text_set_info_word_wrap(warn, true);
     }
+    obs_property_t *immediate = obs_properties_add_bool(
+        p, "apply_selection_immediately", obs_module_text("Property.ApplyImmediately"));
+    obs_property_set_long_description(immediate, obs_module_text("Property.ApplyImmediately.Tooltip"));
     obs_properties_add_button(p, "auto_select", obs_module_text("Property.AutoSelect"), auto_select_clicked);
     obs_properties_add_button(p, "clear_selection", obs_module_text("Property.ClearSelection"),
                               clear_selection_clicked);
@@ -968,10 +1274,14 @@ obs_properties_t *properties(void *data) {
                             nullptr);
     obs_properties_add_button(p, "clear_standby", obs_module_text("Property.ClearStandby"),
                               clear_standby_clicked);
-    obs_properties_add_int(p, "region_x", obs_module_text("Property.RegionX"), 0, 16384, 1);
-    obs_properties_add_int(p, "region_y", obs_module_text("Property.RegionY"), 0, 16384, 1);
-    obs_properties_add_int(p, "region_w", obs_module_text("Property.RegionW"), 0, 16384, 1);
-    obs_properties_add_int(p, "region_h", obs_module_text("Property.RegionH"), 0, 16384, 1);
+    // These settings normally edit the live crop immediately. During a
+    // pending selection show its coordinates in the preview heading instead,
+    // and keep the live numeric controls out of the way until confirmation.
+    const bool show_crop_fields = !s || !s->reviewing.load();
+    obs_property_set_visible(obs_properties_add_int(p, "region_x", obs_module_text("Property.RegionX"), 0, 16384, 1), show_crop_fields);
+    obs_property_set_visible(obs_properties_add_int(p, "region_y", obs_module_text("Property.RegionY"), 0, 16384, 1), show_crop_fields);
+    obs_property_set_visible(obs_properties_add_int(p, "region_w", obs_module_text("Property.RegionW"), 0, 16384, 1), show_crop_fields);
+    obs_property_set_visible(obs_properties_add_int(p, "region_h", obs_module_text("Property.RegionH"), 0, 16384, 1), show_crop_fields);
     obs_properties_add_bool(p, "include_cursor", obs_module_text("Property.IncludeCursor"));
     obs_property_t *method = obs_properties_add_list(p, "capture_method", obs_module_text("Property.CaptureMethod"),
                                                      OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
@@ -979,12 +1289,14 @@ obs_properties_t *properties(void *data) {
     obs_property_list_add_int(method, obs_module_text("CaptureMethod.BitBlt"), 1);
     obs_property_list_add_int(method, obs_module_text("CaptureMethod.WGC"), kMethodWgc);
     obs_property_set_long_description(method, obs_module_text("Property.CaptureMethod.Tooltip"));
+    if (!s || !s->preview_only) schedule_region_properties_theme();
     return p;
 }
 
 void *create(obs_data_t *settings, obs_source_t *owner) {
     auto *s = new Source;
     s->owner = owner;
+    s->preview_only = obs_data_get_bool(settings, "_region_capture_preview_only");
     s->selection_revision = obs_data_get_int(settings, "selection_revision");
     update(s, settings);
     refresh_canvas(s);
@@ -1061,8 +1373,9 @@ void render(void *data, gs_effect_t *) {
     auto snap = snapshot(s);
     obs_source_t *target = snap.source;
     const bool image_mode = s->standby_layout.load();
-    // During a layout transition, or while the hook is temporarily unavailable,
-    // output transparent pixels rather than a wrong image or window.
+    // During layout transitions, output transparency rather than a stale frame.
+    // A changed original-window identity is handled by wants_standby() and
+    // displays the configured standby image, never a guessed replacement.
     if (s->layout_switching.load() || image_mode != wants_standby(snap)) {
         release_snapshot(snap);
         return;
@@ -1070,7 +1383,9 @@ void render(void *data, gs_effect_t *) {
     if (image_mode) {
         const auto native = native_standby_size(snap);
         const auto size = fit_size(s, native.w, native.h);
-        if (!s->selecting.load() && native.w && native.h && size.w && size.h) {
+        // Keep the previous output visible while another range is being
+        // selected or reviewed. A candidate is not applied before confirmation.
+        if (native.w && native.h && size.w && size.h) {
             gs_matrix_push();
             gs_matrix_scale3f(static_cast<float>(size.w) / native.w,
                               static_cast<float>(size.h) / native.h, 1.0f);
@@ -1203,6 +1518,6 @@ bool obs_module_load(void) {
     info.enum_active_sources = enum_active;
     info.icon_type = OBS_ICON_TYPE_WINDOW_CAPTURE;
     obs_register_source(&info);
-    blog(LOG_INFO, "obs-region-capture: v1.0.0 source fit, independent standby layout loaded");
+    blog(LOG_INFO, "obs-region-capture: v1.0.1 source fit, independent standby layout loaded");
     return true;
 }

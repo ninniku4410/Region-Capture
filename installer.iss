@@ -1,4 +1,4 @@
-; Region Capture - Inno Setup script for Region_Capture_Setup_v1.0.0.exe
+; Region Capture - Inno Setup script for Region_Capture_Setup_v1.0.1.exe
 ; Copyright (C) 2026 ninniku4410
 ; SPDX-License-Identifier: GPL-2.0-or-later
 ;
@@ -8,12 +8,12 @@
 [Setup]
 AppId=OBS-Region-Capture-Plugin
 AppName=Region Capture
-AppVersion=1.0.0
-AppVerName=Region Capture v1.0.0
+AppVersion=1.0.1
+AppVerName=Region Capture v1.0.1
 AppPublisher=ninniku4410
 AppCopyright=Copyright (C) 2026 ninniku4410
-VersionInfoVersion=1.0.0
-VersionInfoProductVersion=1.0.0
+VersionInfoVersion=1.0.1
+VersionInfoProductVersion=1.0.1
 VersionInfoCompany=ninniku4410
 VersionInfoCopyright=Copyright (C) 2026 ninniku4410
 VersionInfoDescription=Region Capture Setup
@@ -26,7 +26,7 @@ ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0
 OutputDir=publish
-OutputBaseFilename=Region_Capture_Setup_v1.0.0
+OutputBaseFilename=Region_Capture_Setup_v1.0.1
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

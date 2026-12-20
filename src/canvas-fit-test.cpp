@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Standalone, platform-independent policy/size tests, not part of the DLL.
 #include "canvas-fit.h"
+#include "window-identity.h"
 #include <cassert>
 #include <iostream>
 using namespace region_capture;
@@ -27,7 +28,8 @@ int main() {
     check(1921,1080,1920,1080,1920,1079);
     assert(use_standby(false,false));
     assert(use_standby(false,true));
-    assert(!use_standby(true,false)); // includes hook delay, minimization, title mismatch
+    assert(!use_standby(true,false)); // temporary hook interruption stays transparent
+    assert(use_standby(true, !same_window_identity("Original", "Browser", "Other", "Browser"))); // tab detach
     assert(use_standby(true,true));
     assert(limit_scale(3840,2160,1920,1080)==0.5);
     assert(limit_scale(800,600,1920,1080)==1.0);

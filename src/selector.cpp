@@ -154,15 +154,16 @@ RECT banner_cancel_rect(const Overlay *o) {
 void draw_banner(uint32_t *bits, Overlay *o, HDC mem) {
     const RECT bar = banner_rect(o);
     const RECT btn = banner_cancel_rect(o);
-    pixel_rect(bits, o->width, o->height, bar.left, bar.top, bar.right, bar.bottom, 0xDB263036);
-    pixel_rect(bits, o->width, o->height, btn.left, btn.top, btn.right, btn.bottom, 0xFF435158);
+    // Neutral charcoal, coordinated with OBS's dark interface.
+    pixel_rect(bits, o->width, o->height, bar.left, bar.top, bar.right, bar.bottom, 0xFF2B2B2E);
+    pixel_rect(bits, o->width, o->height, btn.left, btn.top, btn.right, btn.bottom, 0xFF47474C);
     // Render on the DIB via GDI; restore premultiplied-alpha opacity afterward.
     const HFONT font = CreateFontW(-17, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     HGDIOBJ prior_font = font ? SelectObject(mem, font) : nullptr;
     SetBkMode(mem, TRANSPARENT);
-    SetTextColor(mem, RGB(241, 244, 246));
+    SetTextColor(mem, RGB(241, 241, 243));
     RECT title{bar.left + 15, bar.top + 7, std::max(bar.left + 16, btn.left - 8), bar.top + 37};
     const std::wstring &headline = o->has_box && !o->yellow ? o->ready : o->instruction;
     DrawTextW(mem, headline.c_str(), -1, &title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -174,7 +175,7 @@ void draw_banner(uint32_t *bits, Overlay *o, HDC mem) {
                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     HGDIOBJ prior_small = small_font ? SelectObject(mem, small_font) : nullptr;
-    SetTextColor(mem, RGB(203, 214, 219));
+    SetTextColor(mem, RGB(203, 203, 208));
     RECT detail{bar.left + 15, bar.top + 42, std::max(bar.left + 16, btn.left - 8), bar.bottom - 7};
     DrawTextW(mem, o->hint.c_str(), -1, &detail, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SetTextColor(mem, RGB(255, 255, 255));
@@ -188,7 +189,8 @@ void draw_banner(uint32_t *bits, Overlay *o, HDC mem) {
     for (int y = std::max(0L, bar.top); y < std::min(static_cast<LONG>(o->height), bar.bottom); ++y) {
         for (int x = std::max(0L, bar.left); x < std::min(static_cast<LONG>(o->width), bar.right); ++x) {
             auto &pixel = bits[static_cast<size_t>(y) * o->width + x];
-            pixel = (pixel & 0x00FFFFFFu) | 0xE0000000u;
+            // An opaque panel keeps GDI text legible on bright target windows.
+            pixel = (pixel & 0x00FFFFFFu) | 0xFF000000u;
         }
     }
 }
